@@ -88,6 +88,10 @@ body { overflow: hidden; user-select: none; }
 .foot .links a { display: inline-flex; align-items: center; gap: 6px; }
 .foot .links a .ic { width: 14px; height: 14px; }
 .foot .links a:hover { text-decoration: underline; }
+.foot a.by { color: inherit; text-decoration: underline; cursor: pointer; }
+.about p { margin: 0 0 10px; }
+.about a { cursor: pointer; }
+#about .row a.btn { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
 dialog { padding: 0; width: min(520px, calc(100% - 40px)); }
 dialog form { padding: 16px 18px 18px; }
 dialog header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }

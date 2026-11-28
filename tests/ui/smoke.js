@@ -175,6 +175,9 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   ok(d.querySelector("#packs label span").textContent === "Darkworld-Karten", "patcher: pack title in German");
   ok(w.eval('I18N.err("The game is already running 3 times. No more game windows are allowed.")') === "Das Spiel läuft schon 3-mal. Mehr Spielfenster sind nicht erlaubt.", "patcher: program messages translated");
   ok(w.eval('I18N.err("something new")') === "something new", "patcher: unknown messages stay as they are");
+  d.getElementById("btn-about").click(); await sleep(20);
+  ok(d.getElementById("about").hasAttribute("open") && d.getElementById("about-title").textContent === "Über OpenThor Patcher" && /^v\d/.test(d.getElementById("about-ver").textContent), "patcher: the info button opens About (German, with the version)");
+  ok([...d.querySelectorAll("#about a")].map((a) => a.getAttribute("href")).join(",") === "https://github.com/kxdrsrt,https://github.com/kxdrsrt/OpenThorPatcher" && d.querySelector("footer a.by").textContent === "Chuu", "patcher: credit and repository links");
   d.getElementById("btn-settings").click(); await sleep(20);
   const sel = d.getElementById("s-lang");
   ok([...sel.options].map((o) => o.value).join(",") === "auto,de,en", "patcher: language list (auto, Deutsch, English)");

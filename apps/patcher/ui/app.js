@@ -360,6 +360,8 @@ function winCall(fn) {
 }
 
 $("#btn-settings").onclick = openSettings;
+$("#btn-about").onclick = () => { $("#about-ver").textContent = info ? `v${info.version}` : ""; $("#scrim").hidden = false; $("#about").showModal(); };
+$("#about").addEventListener("close", () => { $("#scrim").hidden = true; });
 $("#btn-min").onclick = () => winCall("minimize");
 $("#btn-close").onclick = () => winCall("close");
 $("#s-pick").onclick = async () => { const d = await T.dialog.open({ directory: true, title: t("set.dir") }); if (d) $("#s-dir").value = d; };

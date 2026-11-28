@@ -18,6 +18,7 @@
     <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16 9.5"/></symbol>
     <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.5v.01"/></symbol>
     <symbol id="i-error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
     <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
@@ -49,6 +50,7 @@
       <div class="who" data-tauri-drag-region><span id="name">OpenThor Patcher</span><i id="sub" data-i18n="state.checking">Checking for updates…</i><div id="srv" class="srv" aria-label="Server status" data-i18n-aria="title.status"></div><div id="online" class="online" aria-label="Players online" data-i18n-aria="title.online" hidden></div></div>
       <div class="wincontrols">
         <button id="btn-web" class="wbtn pill" hidden title="Open the server's website" data-i18n-title="web.title"><svg class="ic"><use href="#i-globe"/></svg><span data-i18n="web">Website</span></button>
+        <button id="btn-about" class="wbtn" title="About OpenThor Patcher" aria-label="About OpenThor Patcher" data-i18n-title="about.title" data-i18n-aria="about.title"><svg class="ic"><use href="#i-info"/></svg></button>
         <button id="btn-settings" class="wbtn" title="Settings" aria-label="Settings" data-i18n-title="settings" data-i18n-aria="settings"><svg class="ic"><use href="#i-gear"/></svg></button>
         <button id="btn-min" class="wbtn" title="Minimize" aria-label="Minimize" data-i18n-title="minimize" data-i18n-aria="minimize"><svg class="ic"><use href="#i-min"/></svg></button>
         <button id="btn-close" class="wbtn close" title="Close" aria-label="Close" data-i18n-title="close" data-i18n-aria="close"><svg class="ic"><use href="#i-x"/></svg></button>
@@ -88,7 +90,7 @@
       </aside>
     </main>
     <div id="scrim" class="scrim" hidden></div>
-    <footer class="foot"><span id="foot-ver">OpenThor Patcher</span><span id="foot-links" class="links"></span><span id="foot-theme"></span></footer>
+    <footer class="foot"><span><span id="foot-ver">OpenThor Patcher</span> · <span data-i18n="about.by">Made by</span> <a class="by" href="https://github.com/kxdrsrt">Chuu</a></span><span id="foot-links" class="links"></span><span id="foot-theme"></span></footer>
   </div>
 
   <dialog id="dlg" aria-labelledby="dlg-title">
@@ -105,6 +107,17 @@
       <h3 id="packs-title" data-i18n="set.options">Options</h3>
       <div id="packs" class="card form"></div>
       <div class="row"><button class="btn primary" id="s-save" value="save" data-i18n="set.done">Done</button></div>
+    </form>
+  </dialog>
+  <dialog id="about" aria-labelledby="about-title">
+    <form method="dialog">
+      <header><h2 id="about-title" data-i18n="about.title">About OpenThor Patcher</h2><button class="btn icon" value="close" aria-label="Close" data-i18n-aria="close"><svg class="ic"><use href="#i-x"/></svg></button></header>
+      <div class="card about">
+        <p><b>OpenThor Patcher</b> <span id="about-ver" class="mono"></span></p>
+        <p data-i18n="about.text">A free and open-source game patcher: signed updates, parallel downloads, resumable, with a server status and news.</p>
+        <p><span data-i18n="about.by">Made by</span> <a href="https://github.com/kxdrsrt">Chuu</a> · <span data-i18n="about.license">MIT or Apache-2.0</span></p>
+      </div>
+      <div class="row"><a class="btn primary" href="https://github.com/kxdrsrt/OpenThorPatcher"><svg class="ic"><use href="#b-github"/></svg><span data-i18n="about.repo">GitHub repository</span></a></div>
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
