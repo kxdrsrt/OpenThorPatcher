@@ -186,6 +186,14 @@ OpenThor Patcher is free and stays free. If it saves you time, you can support i
   <a href="https://liberapay.com/kxdrsrt/"><img src="https://img.shields.io/badge/Donate-Liberapay-F6C915?style=flat-square&logo=liberapay&logoColor=black" alt="Liberapay"></a>
 </p>
 
+## Credits and attribution
+
+OpenThor Patcher is made by **Chuu** ([kxdrsrt](https://github.com/kxdrsrt)).
+
+**Attribution policy of this project:** keep the credit in every fork, rebuild and redistribution: the "Made by Chuu" line in the footer and the About dialog of the patcher (linked to <https://github.com/kxdrsrt>), and the copyright notice with the author's name in `LICENSE-MIT` and `NOTICE`. Please do not remove, hide or rewrite them. Server operators may brand the patcher with their own theme; the About dialog and the credit stay.
+
+What the licence itself requires: under MIT you must keep the copyright and licence notice (the author's name is in it); under Apache-2.0 you must keep the notices of the `NOTICE` file as well. A visible credit in the user interface is **not** a condition of either licence. It is this project's policy and request, so a fork that removes it is still within the licence but is not what the author asks for. If you want the credit to be a binding condition for future versions, the licence has to change (for example AGPL-3.0 with an attribution term under its section 7(b)); the versions already published stay under MIT OR Apache-2.0.
+
 ## License
 
 Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
