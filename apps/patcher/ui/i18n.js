@@ -50,6 +50,7 @@ const I18N = (() => {
   /* Messages of the patcher program (English) in the player's language; unknown ones stay as they are. */
   const ERRORS = [
     [/^The game is starting/, "err.starting"],
+    [/^desktop shortcuts are only created on Windows/, "err.shortcutOs"],
     [/^The game is already running\. Only one/, "err.limit1"],
     [/^The game is already running (\d+) times/, "err.limitN", (m) => ({ n: m[1] })],
     [/^(.+) not found in the client folder$/, "err.notFound", (m) => ({ file: m[1] })],

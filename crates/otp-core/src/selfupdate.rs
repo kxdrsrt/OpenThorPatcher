@@ -28,7 +28,12 @@ pub fn platform() -> &'static str {
 }
 
 fn parts(v: &str) -> Vec<u64> {
-    v.trim().trim_start_matches('v').split(['.', '-', '+']).take(3).map(|x| x.parse().unwrap_or(0)).collect()
+    v.trim()
+        .trim_start_matches('v')
+        .split(['.', '-', '+'])
+        .take(3)
+        .map(|x| x.parse().unwrap_or(0))
+        .collect()
 }
 
 /// Is `a` newer than `b` (`major.minor.patch`)?
@@ -40,7 +45,11 @@ pub fn newer(a: &str, b: &str) -> bool {
 }
 
 /// The update for this program, if the list offers a newer version for `platform`.
-pub fn available<'a>(list: &'a PatchList, current: &str, platform: &str) -> Option<(&'a str, &'a FileEntry)> {
+pub fn available<'a>(
+    list: &'a PatchList,
+    current: &str,
+    platform: &str,
+) -> Option<(&'a str, &'a FileEntry)> {
     let r = list.patcher.as_ref()?;
     if !newer(&r.version, current) {
         return None;
@@ -62,12 +71,24 @@ pub fn cleanup(exe: &Path) {
 
 /// Downloads the new program next to `exe` (`<name>.new`, checked by size and SHA-256) and swaps it in. Returns the
 /// path to start (the same as `exe`). Needs a signed list (a public key in `cfg`).
-pub fn update(cfg: &Config, list: &PatchList, entry: &FileEntry, exe: &Path, ev: &mut dyn FnMut(Event)) -> Result<PathBuf> {
+pub fn update(
+    cfg: &Config,
+    list: &PatchList,
+    entry: &FileEntry,
+    exe: &Path,
+    ev: &mut dyn FnMut(Event),
+) -> Result<PathBuf> {
     if cfg.pub_key.is_none() && cfg.pub_key_hex.is_none() {
-        return Err(msg("self-update needs a signed patch list (pub_key in patcher.json)"));
+        return Err(msg(
+            "self-update needs a signed patch list (pub_key in patcher.json)",
+        ));
     }
     let new = sibling(exe, ".new");
-    let rel = if entry.url.is_empty() { format!("patcher/{}", entry.path) } else { entry.url.clone() };
+    let rel = if entry.url.is_empty() {
+        format!("patcher/{}", entry.path)
+    } else {
+        entry.url.clone()
+    };
     crate::sync::get(cfg, list, &rel, &new, entry.size, &entry.sha256, ev)?;
     install(exe, &new)?;
     Ok(exe.to_path_buf())
@@ -78,7 +99,8 @@ pub fn install(exe: &Path, new: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(new, std::fs::Permissions::from_mode(0o755)).map_err(|e| io_err(new, e))?;
+        std::fs::set_permissions(new, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| io_err(new, e))?;
     }
     let old = sibling(exe, ".old");
     let _ = std::fs::remove_file(&old);

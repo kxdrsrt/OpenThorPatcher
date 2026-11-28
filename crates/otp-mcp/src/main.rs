@@ -178,14 +178,19 @@ fn s(a: &Value, k: &str) -> Option<String> {
 }
 
 fn need(a: &Value, k: &str) -> Result<String, String> {
-    s(a, k).filter(|x| !x.is_empty()).ok_or_else(|| format!("missing argument {k}"))
+    s(a, k)
+        .filter(|x| !x.is_empty())
+        .ok_or_else(|| format!("missing argument {k}"))
 }
 
 fn confirmed(a: &Value) -> Result<(), String> {
     if a.get("confirm").and_then(Value::as_bool) == Some(true) {
         Ok(())
     } else {
-        Err("this tool changes files: call it again with confirm: true after the user agreed".into())
+        Err(
+            "this tool changes files: call it again with confirm: true after the user agreed"
+                .into(),
+        )
     }
 }
 
@@ -210,9 +215,16 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
                 return Err(format!("{} exists; use otp_project_update", path.display()));
             }
             let client = PathBuf::from(need(a, "client")?);
-            let mut p = Project::new(&need(a, "server")?, client.clone(), PathBuf::from(need(a, "site")?));
+            let mut p = Project::new(
+                &need(a, "server")?,
+                client.clone(),
+                PathBuf::from(need(a, "site")?),
+            );
             if let Some(b) = a.get("base_urls").and_then(Value::as_array) {
-                p.base_urls = b.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
+                p.base_urls = b
+                    .iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect();
             }
             p.signing_seed = s(a, "signing_seed").map(PathBuf::from);
             for i in scan_client(&client).map_err(e)? {
@@ -230,19 +242,50 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
             let path = PathBuf::from(need(a, "project")?);
             let p = Project::load(&path).map_err(e)?;
             let mut v = serde_json::to_value(&p).map_err(e)?;
-            let ch = a.get("changes").and_then(Value::as_object).ok_or("changes must be an object")?;
+            let ch = a
+                .get("changes")
+                .and_then(Value::as_object)
+                .ok_or("changes must be an object")?;
             const ALLOWED: &[&str] = &[
-                "server", "base_urls", "thor", "sync", "remove", "signing_seed", "full", "news_url", "notice", "game", "data_ini", "url_map",
-                "allow_patching", "message", "news", "changelog", "website", "links", "servers", "git_push",
-                "news_from", "status_url", "status_realm", "patcher", "url_map", "external", "upload",
+                "server",
+                "base_urls",
+                "thor",
+                "sync",
+                "remove",
+                "signing_seed",
+                "full",
+                "news_url",
+                "notice",
+                "game",
+                "data_ini",
+                "url_map",
+                "allow_patching",
+                "message",
+                "news",
+                "changelog",
+                "website",
+                "links",
+                "servers",
+                "git_push",
+                "news_from",
+                "status_url",
+                "status_realm",
+                "patcher",
+                "url_map",
+                "external",
+                "upload",
             ];
             for (k, val) in ch {
                 if !ALLOWED.contains(&k.as_str()) {
-                    return Err(format!("{k} cannot be changed here (allowed: {})", ALLOWED.join(", ")));
+                    return Err(format!(
+                        "{k} cannot be changed here (allowed: {})",
+                        ALLOWED.join(", ")
+                    ));
                 }
                 v[k] = val.clone();
             }
-            let np: Project = serde_json::from_value(v).map_err(|x| format!("the changed project is invalid: {x}"))?;
+            let np: Project = serde_json::from_value(v)
+                .map_err(|x| format!("the changed project is invalid: {x}"))?;
             np.save(&path).map_err(e)?;
             Ok(serde_json::to_value(np).map_err(e)?)
         }
@@ -252,7 +295,9 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
                 confirmed(a)?;
             }
             let p = Project::load(&PathBuf::from(need(a, "project")?)).map_err(e)?;
-            let key = GrfKey::from_password(s(a, "grf_password").as_deref()).map_err(e)?.0;
+            let key = GrfKey::from_password(s(a, "grf_password").as_deref())
+                .map_err(e)?
+                .0;
             let mut log = vec![];
             let r = publish(&p, key, dry, &mut |l| log.push(l.to_string())).map_err(e)?;
             let mut v = serde_json::to_value(r).map_err(e)?;
@@ -270,10 +315,14 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
                 out: PathBuf::from(need(a, "out")?),
                 patcher: s(a, "patcher").map(PathBuf::from),
                 patcher_json: s(a, "patcher_json"),
-                include_external: a.get("include_external").and_then(Value::as_bool).unwrap_or(false),
+                include_external: a
+                    .get("include_external")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             };
             let mut log = vec![];
-            let r = otp_core::package::package(&p, &o, &mut |l| log.push(l.to_string())).map_err(e)?;
+            let r =
+                otp_core::package::package(&p, &o, &mut |l| log.push(l.to_string())).map_err(e)?;
             let mut v = serde_json::to_value(r).map_err(e)?;
             v["log"] = json!(log);
             Ok(v)
@@ -297,7 +346,16 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
                     out.extend(otp_core::upload::upload_site(&p, &mut lg).map_err(e)?);
                 }
                 if let Some(z) = pkg {
-                    out.extend(otp_core::upload::upload_file(&p, std::path::Path::new(&z), &p.upload.package, "package", &mut lg).map_err(e)?);
+                    out.extend(
+                        otp_core::upload::upload_file(
+                            &p,
+                            std::path::Path::new(&z),
+                            &p.upload.package,
+                            "package",
+                            &mut lg,
+                        )
+                        .map_err(e)?,
+                    );
                 }
             }
             Ok(json!({"uploaded": out, "log": log}))
@@ -327,12 +385,16 @@ fn call(name: &str, a: &Value) -> Result<Value, String> {
             v["log"] = json!(log);
             Ok(v)
         }
-        "otp_news_preview" => Ok(json!({"news": otp_core::midgard::fetch_news(&need(a, "url")?).map_err(e)?})),
+        "otp_news_preview" => {
+            Ok(json!({"news": otp_core::midgard::fetch_news(&need(a, "url")?).map_err(e)?}))
+        }
         "otp_keygen" => {
             confirmed(a)?;
             let out = PathBuf::from(need(a, "out")?);
             otp_core::sign::keygen(&out).map_err(e)?;
-            Ok(json!({"public_key_file": out.join("patcher.pub"), "secret_key_file": out.join("signing.seed"), "note": "keep signing.seed secret; ship patcher.pub with the patcher"}))
+            Ok(
+                json!({"public_key_file": out.join("patcher.pub"), "secret_key_file": out.join("signing.seed"), "note": "keep signing.seed secret; ship patcher.pub with the patcher"}),
+            )
         }
         _ => Err(format!("unknown tool {name}")),
     }
@@ -353,7 +415,10 @@ fn handle(msg: &Value, readonly: bool) -> Option<Value> {
     Some(match method {
         "initialize" => {
             let wanted = params.get("protocolVersion").and_then(Value::as_str);
-            let v = PROTOCOL_VERSIONS.iter().find(|v| Some(**v) == wanted).unwrap_or(&PROTOCOL_VERSIONS[0]);
+            let v = PROTOCOL_VERSIONS
+                .iter()
+                .find(|v| Some(**v) == wanted)
+                .unwrap_or(&PROTOCOL_VERSIONS[0]);
             reply(
                 id,
                 json!({
@@ -378,18 +443,33 @@ fn handle(msg: &Value, readonly: bool) -> Option<Value> {
         }
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let Some(t) = TOOLS.iter().find(|t| t.name == name && !(readonly && t.writes)) else {
+            let Some(t) = TOOLS
+                .iter()
+                .find(|t| t.name == name && !(readonly && t.writes))
+            else {
                 return Some(error(id, -32602, &format!("unknown tool '{name}'")));
             };
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             for (n, _, _, r) in t.params {
                 if *r && args.get(n).is_none() {
-                    return Some(reply(id, json!({"content": [{"type": "text", "text": format!("missing argument {n}")}], "isError": true})));
+                    return Some(reply(
+                        id,
+                        json!({"content": [{"type": "text", "text": format!("missing argument {n}")}], "isError": true}),
+                    ));
                 }
             }
             match call(name, &args) {
-                Ok(v) => reply(id, json!({"content": [{"type": "text", "text": v.to_string()}], "structuredContent": v, "isError": false})),
-                Err(m) => reply(id, json!({"content": [{"type": "text", "text": m}], "isError": true})),
+                Ok(v) => reply(
+                    id,
+                    json!({"content": [{"type": "text", "text": v.to_string()}], "structuredContent": v, "isError": false}),
+                ),
+                Err(m) => reply(
+                    id,
+                    json!({"content": [{"type": "text", "text": m}], "isError": true}),
+                ),
             }
         }
         other => error(id, -32601, &format!("method '{other}' is not supported")),

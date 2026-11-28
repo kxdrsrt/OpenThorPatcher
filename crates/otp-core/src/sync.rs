@@ -8,11 +8,11 @@ use crate::patchlist::{parse_plist_txt, FileEntry, PatchList};
 use crate::providers::is_absolute;
 use crate::{io_err, msg, safe_rel, sha256_file, sign, Error, Result};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use sha2::{Digest, Sha256};
 
 /// Downloads at the same time unless the player or `patcher.json` says otherwise.
 pub const DEFAULT_PARALLEL: usize = 4;
@@ -89,13 +89,18 @@ impl Config {
                 }
             }
         }
-        crate::fetch::set_auth(crate::fetch::Auth { headers: self.headers.clone(), hosts });
+        crate::fetch::set_auth(crate::fetch::Auth {
+            headers: self.headers.clone(),
+            hosts,
+        });
         crate::fetch::set_proxy(self.proxy.clone());
         crate::fetch::set_rate_limit(self.max_kbps.saturating_mul(1024));
     }
 
     fn cancelled(&self) -> bool {
-        self.cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed))
+        self.cancel
+            .as_ref()
+            .is_some_and(|c| c.load(Ordering::Relaxed))
     }
 
     fn check_cancel(&self) -> Result<()> {
@@ -110,10 +115,20 @@ impl Config {
 #[derive(Debug, Clone)]
 pub enum Event {
     Info(String),
-    Download { name: String, done: u64, total: u64 },
+    Download {
+        name: String,
+        done: u64,
+        total: u64,
+    },
     /// All downloads of the current step together (several run at the same time).
-    Total { done: u64, total: u64 },
-    Applied { target: String, id: u32 },
+    Total {
+        done: u64,
+        total: u64,
+    },
+    Applied {
+        target: String,
+        id: u32,
+    },
     Removed(String),
 }
 
@@ -146,7 +161,10 @@ const MAX_SITES: usize = 6;
 /// An address a patch list may name as another patch site.
 pub fn is_site_url(u: &str) -> bool {
     let l = u.trim().to_ascii_lowercase();
-    ["http://", "https://", "file://"].iter().any(|p| l.starts_with(p)) && l.len() > 8
+    ["http://", "https://", "file://"]
+        .iter()
+        .any(|p| l.starts_with(p))
+        && l.len() > 8
 }
 
 /// What the player chose; lives next to the state in `_patch/`.
@@ -175,7 +193,10 @@ pub struct Summary {
 
 impl Summary {
     pub fn up_to_date(&self) -> bool {
-        self.files_updated.is_empty() && self.patches_applied.is_empty() && self.repaired.is_empty() && self.removed.is_empty()
+        self.files_updated.is_empty()
+            && self.patches_applied.is_empty()
+            && self.repaired.is_empty()
+            && self.removed.is_empty()
     }
 }
 
@@ -183,7 +204,11 @@ fn size_mtime(p: &Path) -> (u64, u64) {
     match std::fs::metadata(p) {
         Ok(m) => (
             m.len(),
-            m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0),
+            m.modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
         ),
         Err(_) => (0, 0),
     }
@@ -196,7 +221,12 @@ fn cached_sha(st: &mut State, key: &str, p: &Path, force: bool) -> Result<Option
         _ => return Ok(None),
     };
     let size = m.len();
-    let mt = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    let mt = m
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     if !force {
         if let Some(h) = st.hashes.get(key) {
             if h.size == size && h.mtime == mt {
@@ -205,7 +235,15 @@ fn cached_sha(st: &mut State, key: &str, p: &Path, force: bool) -> Result<Option
         }
     }
     let sha = sha256_file(p)?;
-    st.hashes.insert(key.into(), Applied { id: 0, sha256: sha.clone(), size, mtime: mt });
+    st.hashes.insert(
+        key.into(),
+        Applied {
+            id: 0,
+            sha256: sha.clone(),
+            size,
+            mtime: mt,
+        },
+    );
     Ok(Some(sha))
 }
 
@@ -231,7 +269,10 @@ pub fn mark_master(dir: &Path, server: &str) -> Result<()> {
 }
 
 fn load_state(dir: &Path) -> State {
-    std::fs::read(patch_dir(dir).join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(patch_dir(dir).join("state.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 
 /// The state holds a hash per client file (thousands of entries): compact JSON, written only when something changed.
@@ -251,7 +292,10 @@ fn write_json<T: Serialize>(p: &Path, v: &T) -> Result<()> {
 }
 
 pub fn load_prefs(dir: &Path) -> Prefs {
-    std::fs::read(patch_dir(dir).join("prefs.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(patch_dir(dir).join("prefs.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 
 pub fn save_prefs(dir: &Path, p: &Prefs) -> Result<()> {
@@ -265,7 +309,8 @@ fn verify_list(cfg: &Config, list_url: &str, need_sig: bool, bytes: &[u8]) -> Re
             (Some(u), Some(l)) if l == list_url => u.clone(),
             _ => format!("{list_url}.sig"),
         };
-        let sig = get_bytes(&sig_url).map_err(|_| msg("the patch list has no signature but this patcher requires one"))?;
+        let sig = get_bytes(&sig_url)
+            .map_err(|_| msg("the patch list has no signature but this patcher requires one"))?;
         let sig = String::from_utf8_lossy(&sig).to_string();
         match (&cfg.pub_key_hex, &cfg.pub_key) {
             (Some(h), _) => sign::verify_hex(h, bytes, &sig)?,
@@ -278,7 +323,9 @@ fn verify_list(cfg: &Config, list_url: &str, need_sig: bool, bytes: &[u8]) -> Re
 
 /// Where the last verified copy of the list of `list_url` and its `ETag` are kept (`_patch/cache/`).
 fn list_cache(dir: &Path, list_url: &str) -> PathBuf {
-    patch_dir(dir).join("cache").join(&crate::sha256_bytes(list_url.as_bytes())[..16])
+    patch_dir(dir)
+        .join("cache")
+        .join(&crate::sha256_bytes(list_url.as_bytes())[..16])
 }
 
 /// Reads and verifies one patch list. The list of a big client is ~1 MB and rarely changes, so a copy is kept next to the
@@ -288,14 +335,19 @@ fn list_cache(dir: &Path, list_url: &str) -> PathBuf {
 fn read_list(cfg: &Config, list_url: &str, need_sig: bool) -> Result<PatchList> {
     let base = list_cache(&cfg.client_dir, list_url);
     let (list_f, etag_f) = (base.with_extension("list"), base.with_extension("etag"));
-    let cached = std::fs::read_to_string(&etag_f).ok().map(|e| e.trim().to_string()).filter(|e| !e.is_empty()).and_then(|e| std::fs::read(&list_f).ok().map(|b| (e, b)));
-    let (bytes, etag, from_cache) = match get_bytes_if_changed(list_url, cached.as_ref().map(|(e, _)| e.as_str()))? {
-        Fetched::NotModified => {
-            let (e, b) = cached.clone().unwrap_or_default();
-            (b, Some(e), true)
-        }
-        Fetched::Body(b, e) => (b, e, false),
-    };
+    let cached = std::fs::read_to_string(&etag_f)
+        .ok()
+        .map(|e| e.trim().to_string())
+        .filter(|e| !e.is_empty())
+        .and_then(|e| std::fs::read(&list_f).ok().map(|b| (e, b)));
+    let (bytes, etag, from_cache) =
+        match get_bytes_if_changed(list_url, cached.as_ref().map(|(e, _)| e.as_str()))? {
+            Fetched::NotModified => {
+                let (e, b) = cached.clone().unwrap_or_default();
+                (b, Some(e), true)
+            }
+            Fetched::Body(b, e) => (b, e, false),
+        };
     let list = match verify_list(cfg, list_url, need_sig, &bytes) {
         Ok(l) => l,
         Err(_) if from_cache => {
@@ -333,7 +385,10 @@ pub fn fetch_list(cfg: &Config) -> Result<PatchList> {
     let mut sources: Vec<(String, String)> = Vec::new(); // (list url, site folder or "")
     match &cfg.list_url {
         Some(u) => sources.push((u.clone(), String::new())),
-        None => sources.push((join(&cfg.patch_url, "patchlist.json"), cfg.patch_url.clone())),
+        None => sources.push((
+            join(&cfg.patch_url, "patchlist.json"),
+            cfg.patch_url.clone(),
+        )),
     }
     let mut st = load_state(&cfg.client_dir);
     for u in cfg.fallback_urls.iter().chain(st.sites.iter()) {
@@ -362,7 +417,10 @@ pub fn fetch_list(cfg: &Config) -> Result<PatchList> {
             return Err(errors.remove(0).1);
         }
         let all: Vec<String> = errors.iter().map(|(u, e)| format!("{u}: {e}")).collect();
-        return Err(msg(format!("no patch source answered with a valid patch list: {}", all.join(" | "))));
+        return Err(msg(format!(
+            "no patch source answered with a valid patch list: {}",
+            all.join(" | ")
+        )));
     };
     let have = st.list_serial;
     if list.serial < have {
@@ -377,7 +435,11 @@ pub fn fetch_list(cfg: &Config) -> Result<PatchList> {
     let mut sites: Vec<String> = Vec::new();
     for u in &list.sites {
         let u = u.trim().to_string();
-        if is_site_url(&u) && !sites.iter().any(|x| x.trim_end_matches('/') == u.trim_end_matches('/')) {
+        if is_site_url(&u)
+            && !sites
+                .iter()
+                .any(|x| x.trim_end_matches('/') == u.trim_end_matches('/'))
+        {
             sites.push(u);
         }
     }
@@ -399,7 +461,15 @@ fn norm_base(b: &str) -> String {
 /// from is asked first; a source that does not answer (connection refused, timeout) is skipped for the rest of the run so a
 /// dead one does not cost its timeout again for every file; a file that fails the SHA-256 check is thrown away and the
 /// next source tried.
-pub(crate) fn get(cfg: &Config, list: &PatchList, rel: &str, dest: &Path, size: u64, sha: &str, ev: &mut dyn FnMut(Event)) -> Result<()> {
+pub(crate) fn get(
+    cfg: &Config,
+    list: &PatchList,
+    rel: &str,
+    dest: &Path,
+    size: u64,
+    sha: &str,
+    ev: &mut dyn FnMut(Event),
+) -> Result<()> {
     let mut bases: Vec<String> = if is_absolute(rel) {
         vec![String::new()]
     } else {
@@ -411,7 +481,11 @@ pub(crate) fn get(cfg: &Config, list: &PatchList, rel: &str, dest: &Path, size: 
         v
     };
     let dead: Vec<String> = DEAD.lock().map(|g| g.clone()).unwrap_or_default();
-    let alive: Vec<String> = bases.iter().filter(|b| !dead.contains(&norm_base(b))).cloned().collect();
+    let alive: Vec<String> = bases
+        .iter()
+        .filter(|b| !dead.contains(&norm_base(b)))
+        .cloned()
+        .collect();
     if !alive.is_empty() {
         bases = alive;
     }
@@ -420,16 +494,25 @@ pub(crate) fn get(cfg: &Config, list: &PatchList, rel: &str, dest: &Path, size: 
     for (i, base) in bases.into_iter().enumerate() {
         let name = rel.rsplit('/').next().unwrap_or(rel).to_string();
         let mut f = |done, total| {
-            ev(Event::Download { name: name.clone(), done, total });
+            ev(Event::Download {
+                name: name.clone(),
+                done,
+                total,
+            });
             !cfg.cancelled()
         };
         let url = join(&base, rel);
         // a list fetched over the network must not point the patcher at files on the player's own disk
         let local_site = cfg.patch_url.starts_with("file://")
-            || cfg.list_url.as_deref().is_some_and(|u| u.starts_with("file://"))
+            || cfg
+                .list_url
+                .as_deref()
+                .is_some_and(|u| u.starts_with("file://"))
             || cfg.fallback_urls.iter().any(|u| u.starts_with("file://"));
         if url.starts_with("file://") && !local_site {
-            last = msg(format!("{url}: the patch list asks for a local file, refused"));
+            last = msg(format!(
+                "{url}: the patch list asks for a local file, refused"
+            ));
             continue;
         }
         match download(&url, dest, size, sha, &mut f) {
@@ -451,8 +534,18 @@ pub(crate) fn get(cfg: &Config, list: &PatchList, rel: &str, dest: &Path, size: 
     Err(last)
 }
 
-fn get_file(cfg: &Config, list: &PatchList, f: &FileEntry, dest: &Path, ev: &mut dyn FnMut(Event)) -> Result<()> {
-    let rel = if f.url.is_empty() { format!("files/{}", f.path) } else { f.url.clone() };
+fn get_file(
+    cfg: &Config,
+    list: &PatchList,
+    f: &FileEntry,
+    dest: &Path,
+    ev: &mut dyn FnMut(Event),
+) -> Result<()> {
+    let rel = if f.url.is_empty() {
+        format!("files/{}", f.path)
+    } else {
+        f.url.clone()
+    };
     let mut r = get(cfg, list, &rel, dest, f.size, &f.sha256, ev);
     for alt in &f.mirrors {
         match r {
@@ -481,10 +574,19 @@ enum Msg {
 /// Downloads every job with up to `cfg.parallel` at the same time. A destination that already holds the right file (an
 /// earlier run stopped after its download) is not fetched again. Progress of every file is passed on, plus a `Total`
 /// event for all of them. The first error stops new downloads and is returned once the running ones have ended.
-fn fetch_all(cfg: &Config, list: &PatchList, jobs: Vec<Job>, ev: &mut dyn FnMut(Event)) -> Result<()> {
+fn fetch_all(
+    cfg: &Config,
+    list: &PatchList,
+    jobs: Vec<Job>,
+    ev: &mut dyn FnMut(Event),
+) -> Result<()> {
     let jobs: Vec<Job> = jobs
         .into_iter()
-        .filter(|j| !(j.dest.is_file() && !j.sha.is_empty() && sha256_file(&j.dest).is_ok_and(|h| h.eq_ignore_ascii_case(&j.sha))))
+        .filter(|j| {
+            !(j.dest.is_file()
+                && !j.sha.is_empty()
+                && sha256_file(&j.dest).is_ok_and(|h| h.eq_ignore_ascii_case(&j.sha)))
+        })
         .collect();
     if jobs.is_empty() {
         return Ok(());
@@ -509,7 +611,10 @@ fn fetch_all(cfg: &Config, list: &PatchList, jobs: Vec<Job>, ev: &mut dyn FnMut(
                 let mut r = Err(Error::Cancelled);
                 for (n, rel) in std::iter::once(&j.rel).chain(j.alts.iter()).enumerate() {
                     if n > 0 {
-                        let _ = tx.send(Msg::Ev(Event::Info(format!("trying the next link for {}", j.dest.file_name().unwrap_or_default().to_string_lossy()))));
+                        let _ = tx.send(Msg::Ev(Event::Info(format!(
+                            "trying the next link for {}",
+                            j.dest.file_name().unwrap_or_default().to_string_lossy()
+                        ))));
                     }
                     r = get(cfg, list, rel, &j.dest, j.size, &j.sha, &mut |e| {
                         let _ = tx.send(Msg::Ev(e));
@@ -532,7 +637,10 @@ fn fetch_all(cfg: &Config, list: &PatchList, jobs: Vec<Job>, ev: &mut dyn FnMut(
                         done_by.insert(name.clone(), *done);
                         let sum: u64 = done_by.values().sum();
                         ev(e);
-                        ev(Event::Total { done: sum.min(total.max(sum)), total });
+                        ev(Event::Total {
+                            done: sum.min(total.max(sum)),
+                            total,
+                        });
                     } else {
                         ev(e);
                     }
@@ -553,21 +661,44 @@ fn fetch_all(cfg: &Config, list: &PatchList, jobs: Vec<Job>, ev: &mut dyn FnMut(
 }
 
 fn file_job(f: &FileEntry, dest: PathBuf) -> Job {
-    Job { rel: if f.url.is_empty() { format!("files/{}", f.path) } else { f.url.clone() }, alts: f.mirrors.clone(), dest, size: f.size, sha: f.sha256.clone() }
+    Job {
+        rel: if f.url.is_empty() {
+            format!("files/{}", f.path)
+        } else {
+            f.url.clone()
+        },
+        alts: f.mirrors.clone(),
+        dest,
+        size: f.size,
+        sha: f.sha256.clone(),
+    }
 }
 
-fn remove_paths(cfg: &Config, list: &PatchList, sum: &mut Summary, ev: &mut dyn FnMut(Event)) -> Result<()> {
+fn remove_paths(
+    cfg: &Config,
+    list: &PatchList,
+    sum: &mut Summary,
+    ev: &mut dyn FnMut(Event),
+) -> Result<()> {
     for r in &list.remove {
         let (base, folder) = match r.strip_suffix("/*").or_else(|| r.strip_suffix("\\*")) {
             Some(b) => (b, true),
             None => (r.as_str(), false),
         };
         let rel = safe_rel(base)?;
-        if rel.components().next().is_some_and(|c| c.as_os_str() == "_patch") {
+        if rel
+            .components()
+            .next()
+            .is_some_and(|c| c.as_os_str() == "_patch")
+        {
             continue;
         }
         let full = cfg.client_dir.join(&rel);
-        let exists = if folder { full.is_dir() } else { full.is_file() };
+        let exists = if folder {
+            full.is_dir()
+        } else {
+            full.is_file()
+        };
         if !exists {
             continue;
         }
@@ -575,7 +706,11 @@ fn remove_paths(cfg: &Config, list: &PatchList, sum: &mut Summary, ev: &mut dyn 
         if cfg.dry_run {
             continue;
         }
-        let res = if folder { std::fs::remove_dir_all(&full) } else { std::fs::remove_file(&full) };
+        let res = if folder {
+            std::fs::remove_dir_all(&full)
+        } else {
+            std::fs::remove_file(&full)
+        };
         res.map_err(|e| io_err(&full, e))?;
         ev(Event::Removed(r.clone()));
     }
@@ -588,7 +723,11 @@ pub fn run(cfg: &Config, ev: &mut dyn FnMut(Event)) -> Result<Summary> {
 
 /// Like [`run`], with the patch list the caller has just read (a start checks first and would otherwise read it twice).
 /// `None` reads it here; a server without `patchlist.json` is then served as a classic `plist.txt` server.
-pub fn run_with(cfg: &Config, list: Option<PatchList>, ev: &mut dyn FnMut(Event)) -> Result<Summary> {
+pub fn run_with(
+    cfg: &Config,
+    list: Option<PatchList>,
+    ev: &mut dyn FnMut(Event),
+) -> Result<Summary> {
     cfg.check_cancel()?;
     if is_master(&cfg.client_dir) {
         ev(Event::Info("this is the operator's master client (_patch/master): it is not patched; publish your changes instead".into()));
@@ -606,7 +745,11 @@ pub fn run_with(cfg: &Config, list: Option<PatchList>, ev: &mut dyn FnMut(Event)
         },
     };
     if !list.allow_patching {
-        return Err(msg(if list.message.is_empty() { "patching is closed by the server".to_string() } else { list.message.clone() }));
+        return Err(msg(if list.message.is_empty() {
+            "patching is closed by the server".to_string()
+        } else {
+            list.message.clone()
+        }));
     }
     ev(Event::Info(format!(
         "{}: {} files, {} patches (list serial {}{})",
@@ -614,21 +757,34 @@ pub fn run_with(cfg: &Config, list: Option<PatchList>, ev: &mut dyn FnMut(Event)
         list.files.len(),
         list.patches.len(),
         list.serial,
-        if list.source.is_empty() { String::new() } else { format!(", from {}", list.source) }
+        if list.source.is_empty() {
+            String::new()
+        } else {
+            format!(", from {}", list.source)
+        }
     )));
     let mut st = load_state(&cfg.client_dir);
     let st_loaded = st.clone();
     let mut sum = Summary::default();
     let dl = patch_dir(&cfg.client_dir).join("dl");
-    let key_for = |name: &str| GrfKey::from_password(cfg.grf_passwords.get(name).map(|s| s.as_str()));
+    let key_for =
+        |name: &str| GrfKey::from_password(cfg.grf_passwords.get(name).map(|s| s.as_str()));
 
     let mut stale: Vec<&FileEntry> = Vec::new();
     for f in &list.files {
         cfg.check_cancel()?;
         let rel = safe_rel(&f.path)?;
         let local = cfg.client_dir.join(&rel);
-        let have = cached_sha(&mut st, &format!("file:{}", f.path), &local, cfg.force_check)?;
-        if have.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(&f.sha256)) {
+        let have = cached_sha(
+            &mut st,
+            &format!("file:{}", f.path),
+            &local,
+            cfg.force_check,
+        )?;
+        if have
+            .as_deref()
+            .is_some_and(|h| h.eq_ignore_ascii_case(&f.sha256))
+        {
             continue;
         }
         ev(Event::Info(format!("update {}", f.path)));
@@ -636,7 +792,10 @@ pub fn run_with(cfg: &Config, list: Option<PatchList>, ev: &mut dyn FnMut(Event)
         stale.push(f);
     }
     if !cfg.dry_run && !stale.is_empty() {
-        let jobs = stale.iter().map(|f| Ok(file_job(f, dl.join(safe_rel(&f.path)?)))).collect::<Result<Vec<_>>>()?;
+        let jobs = stale
+            .iter()
+            .map(|f| Ok(file_job(f, dl.join(safe_rel(&f.path)?))))
+            .collect::<Result<Vec<_>>>()?;
         fetch_all(cfg, &list, jobs, ev)?;
         for f in &stale {
             let rel = safe_rel(&f.path)?;
@@ -657,13 +816,20 @@ pub fn run_with(cfg: &Config, list: Option<PatchList>, ev: &mut dyn FnMut(Event)
         let grf = cfg.client_dir.join(safe_rel(name)?);
         let key = key_for(name)?;
         if !grf.is_file() {
-            return Err(msg(format!("{name} is missing in the client folder; install the client package first")));
+            return Err(msg(format!(
+                "{name} is missing in the client folder; install the client package first"
+            )));
         }
-        let local_sha = cached_sha(&mut st, &format!("grf:{name}"), &grf, cfg.force_check)?.unwrap_or_default();
+        let local_sha =
+            cached_sha(&mut st, &format!("grf:{name}"), &grf, cfg.force_check)?.unwrap_or_default();
         let current = match st.targets.get(name) {
             Some(a) if a.sha256 == local_sha => Some(a.id),
             _ if local_sha.eq_ignore_ascii_case(&target.baseline_sha256) => Some(0),
-            _ if !target.current_sha256.is_empty() && local_sha.eq_ignore_ascii_case(&target.current_sha256) => Some(target.current_id),
+            _ if !target.current_sha256.is_empty()
+                && local_sha.eq_ignore_ascii_case(&target.current_sha256) =>
+            {
+                Some(target.current_id)
+            }
             _ => None,
         };
         let mut id = match current {
@@ -675,7 +841,9 @@ pub fn run_with(cfg: &Config, list: Option<PatchList>, ev: &mut dyn FnMut(Event)
                         "{name} does not match any published version and the server offers no full copy; reinstall the client package"
                     )));
                 };
-                ev(Event::Info(format!("{name} is not a published version, restoring the full copy")));
+                ev(Event::Info(format!(
+                    "{name} is not a published version, restoring the full copy"
+                )));
                 sum.repaired.push(name.clone());
                 if cfg.dry_run {
                     continue;
@@ -685,18 +853,42 @@ pub fn run_with(cfg: &Config, list: Option<PatchList>, ev: &mut dyn FnMut(Event)
                 swap(&grf, &tmp, cfg.backup)?;
                 st.hashes.remove(&format!("grf:{name}"));
                 let (size, mtime) = size_mtime(&grf);
-                st.targets.insert(name.clone(), Applied { id: target.full_id, sha256: full.sha256.clone(), size, mtime });
+                st.targets.insert(
+                    name.clone(),
+                    Applied {
+                        id: target.full_id,
+                        sha256: full.sha256.clone(),
+                        size,
+                        mtime,
+                    },
+                );
                 save_state(&cfg.client_dir, &st)?;
                 target.full_id
             }
         };
-        let mut todo: Vec<_> = list.patches.iter().filter(|p| &p.target == name && p.id > id).collect();
+        let mut todo: Vec<_> = list
+            .patches
+            .iter()
+            .filter(|p| &p.target == name && p.id > id)
+            .collect();
         todo.sort_by_key(|p| p.id);
         if !cfg.dry_run && !todo.is_empty() {
             // every patch of this GRF is downloaded first (several at a time), then they are applied in order
             let jobs = todo
                 .iter()
-                .map(|p| Ok(Job { rel: if p.url.is_empty() { p.file.clone() } else { p.url.clone() }, alts: vec![], dest: dl.join(safe_rel(&p.file)?), size: p.size, sha: p.sha256.clone() }))
+                .map(|p| {
+                    Ok(Job {
+                        rel: if p.url.is_empty() {
+                            p.file.clone()
+                        } else {
+                            p.url.clone()
+                        },
+                        alts: vec![],
+                        dest: dl.join(safe_rel(&p.file)?),
+                        size: p.size,
+                        sha: p.sha256.clone(),
+                    })
+                })
                 .collect::<Result<Vec<_>>>()?;
             fetch_all(cfg, &list, jobs, ev)?;
         }
@@ -714,13 +906,32 @@ pub fn run_with(cfg: &Config, list: Option<PatchList>, ev: &mut dyn FnMut(Event)
             let sha = cached_sha(&mut st, &format!("grf:{name}"), &grf, false)?.unwrap_or_default();
             let (size, mtime) = size_mtime(&grf);
             id = p.id;
-            st.targets.insert(name.clone(), Applied { id, sha256: sha, size, mtime });
+            st.targets.insert(
+                name.clone(),
+                Applied {
+                    id,
+                    sha256: sha,
+                    size,
+                    mtime,
+                },
+            );
             save_state(&cfg.client_dir, &st)?;
-            ev(Event::Applied { target: name.clone(), id });
+            ev(Event::Applied {
+                target: name.clone(),
+                id,
+            });
         }
         if !cfg.dry_run && !st.targets.contains_key(name) {
             let (size, mtime) = size_mtime(&grf);
-            st.targets.insert(name.clone(), Applied { id, sha256: local_sha, size, mtime });
+            st.targets.insert(
+                name.clone(),
+                Applied {
+                    id,
+                    sha256: local_sha,
+                    size,
+                    mtime,
+                },
+            );
         }
     }
     if !cfg.dry_run {
@@ -770,29 +981,54 @@ pub fn grf_tail_hash(path: &Path) -> Result<(u64, String)> {
 /// hook). A GRF the server does not accept would be reported by OdinGuard in game; the patcher says so now. Sites without
 /// the file are skipped; with a public key the manifest must carry a valid signature.
 fn grf_manifest_check(cfg: &Config, list: &PatchList, ev: &mut dyn FnMut(Event)) -> Vec<String> {
-    let base = if list.source.is_empty() { cfg.patch_url.clone() } else { list.source.clone() };
+    let base = if list.source.is_empty() {
+        cfg.patch_url.clone()
+    } else {
+        list.source.clone()
+    };
     if base.is_empty() {
         return vec![];
     }
     let url = join(&base, "grf-manifest.json");
-    let Ok(bytes) = get_bytes(&url) else { return vec![] };
+    let Ok(bytes) = get_bytes(&url) else {
+        return vec![];
+    };
     if cfg.pub_key.is_some() || cfg.pub_key_hex.is_some() {
-        let sig = get_bytes(&format!("{url}.sig")).map(|b| String::from_utf8_lossy(&b).to_string()).unwrap_or_default();
+        let sig = get_bytes(&format!("{url}.sig"))
+            .map(|b| String::from_utf8_lossy(&b).to_string())
+            .unwrap_or_default();
         let ok = match (&cfg.pub_key_hex, &cfg.pub_key) {
             (Some(h), _) => sign::verify_hex(h, &bytes, &sig).is_ok(),
             (None, Some(f)) => sign::verify(f, &bytes, &sig).is_ok(),
             _ => true,
         };
         if !ok {
-            ev(Event::Info("grf-manifest.json has no valid signature, not used".into()));
+            ev(Event::Info(
+                "grf-manifest.json has no valid signature, not used".into(),
+            ));
             return vec![];
         }
     }
-    let Ok(m) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return vec![] };
+    let Ok(m) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return vec![];
+    };
     let mut versions: BTreeMap<String, Vec<(u64, String, bool)>> = BTreeMap::new();
     for f in m["files"].as_array().into_iter().flatten() {
-        let (Some(name), Some(size), Some(tail)) = (f["name"].as_str(), f["size"].as_u64(), f["tail_sha256"].as_str()) else { continue };
-        versions.entry(name.to_ascii_lowercase()).or_default().push((size, tail.to_ascii_lowercase(), f["required"].as_bool().unwrap_or(true)));
+        let (Some(name), Some(size), Some(tail)) = (
+            f["name"].as_str(),
+            f["size"].as_u64(),
+            f["tail_sha256"].as_str(),
+        ) else {
+            continue;
+        };
+        versions
+            .entry(name.to_ascii_lowercase())
+            .or_default()
+            .push((
+                size,
+                tail.to_ascii_lowercase(),
+                f["required"].as_bool().unwrap_or(true),
+            ));
     }
     let mut bad = vec![];
     for (name, vs) in &versions {
@@ -800,7 +1036,9 @@ fn grf_manifest_check(cfg: &Config, list: &PatchList, ev: &mut dyn FnMut(Event))
         let path = cfg.client_dir.join(rel);
         if !path.is_file() {
             if vs.iter().any(|v| v.2) {
-                ev(Event::Info(format!("warning: {name} is missing; the server's OdinGuard expects it")));
+                ev(Event::Info(format!(
+                    "warning: {name} is missing; the server's OdinGuard expects it"
+                )));
                 bad.push(name.clone());
             }
             continue;
@@ -817,7 +1055,10 @@ fn grf_manifest_check(cfg: &Config, list: &PatchList, ev: &mut dyn FnMut(Event))
         }
     }
     if bad.is_empty() && !versions.is_empty() {
-        ev(Event::Info(format!("OdinGuard GRF check: {} GRF(s) accepted", versions.len())));
+        ev(Event::Info(format!(
+            "OdinGuard GRF check: {} GRF(s) accepted",
+            versions.len()
+        )));
     }
     bad
 }
@@ -826,7 +1067,8 @@ fn grf_manifest_check(cfg: &Config, list: &PatchList, ev: &mut dyn FnMut(Event))
 pub fn pack_choices(dir: &Path, di: &crate::patchlist::DataIniCfg) -> Prefs {
     let mut prefs = load_prefs(dir);
     let existing = dataini::read(&dir.join("DATA.INI"));
-    let changed_outside = prefs.last_data_ini.is_empty() || !same_list(&existing, &prefs.last_data_ini);
+    let changed_outside =
+        prefs.last_data_ini.is_empty() || !same_list(&existing, &prefs.last_data_ini);
     if changed_outside && !existing.is_empty() {
         for p in &di.packs {
             let listed = existing.iter().any(|f| f.eq_ignore_ascii_case(&p.file));
@@ -846,7 +1088,9 @@ fn same_list(a: &[String], b: &[String]) -> bool {
 
 /// Rewrites `[Data]` of `DATA.INI` from the server's order and the player's pack choices. Returns whether it changed.
 pub fn write_data_ini(cfg: &Config, list: &PatchList) -> Result<bool> {
-    let Some(di) = &list.data_ini else { return Ok(false) };
+    let Some(di) = &list.data_ini else {
+        return Ok(false);
+    };
     let mut prefs = pack_choices(&cfg.client_dir, di);
     let path = cfg.client_dir.join("DATA.INI");
     let existing = dataini::read(&path);
@@ -863,8 +1107,14 @@ pub fn write_data_ini(cfg: &Config, list: &PatchList) -> Result<bool> {
 /// Switches a pack on or off for this player and rewrites `DATA.INI` (needs the patch list for the pack definitions).
 pub fn set_pack(cfg: &Config, pack_id: &str, on: bool) -> Result<bool> {
     let list = fetch_list(cfg)?;
-    let Some(di) = &list.data_ini else { return Err(msg("this server has no optional packs")) };
-    let pack = di.packs.iter().find(|p| p.id == pack_id).ok_or_else(|| msg(format!("unknown pack {pack_id}")))?;
+    let Some(di) = &list.data_ini else {
+        return Err(msg("this server has no optional packs"));
+    };
+    let pack = di
+        .packs
+        .iter()
+        .find(|p| p.id == pack_id)
+        .ok_or_else(|| msg(format!("unknown pack {pack_id}")))?;
     if pack.locked && !on {
         return Err(msg("this pack is required by the server"));
     }
@@ -879,15 +1129,27 @@ pub fn set_pack(cfg: &Config, pack_id: &str, on: bool) -> Result<bool> {
 /// Classic Thor Patcher server: `plist.txt` (`id file`) and the `.thor` files next to it. No hashes, so downloads are
 /// not verified; progress is a counter in the state file.
 fn run_legacy(cfg: &Config, ev: &mut dyn FnMut(Event)) -> Result<Summary> {
-    let text = get_bytes(&join(&cfg.patch_url, "plist.txt"))
-        .map_err(|e| if matches!(e, Error::NotFound(_)) { msg("the server has neither patchlist.json nor plist.txt") } else { e })?;
+    let text = get_bytes(&join(&cfg.patch_url, "plist.txt")).map_err(|e| {
+        if matches!(e, Error::NotFound(_)) {
+            msg("the server has neither patchlist.json nor plist.txt")
+        } else {
+            e
+        }
+    })?;
     let mut items = parse_plist_txt(&String::from_utf8_lossy(&text));
     items.sort_by_key(|(id, _)| *id);
-    ev(Event::Info(format!("classic patch list (plist.txt): {} entries", items.len())));
+    ev(Event::Info(format!(
+        "classic patch list (plist.txt): {} entries",
+        items.len()
+    )));
     let mut st = load_state(&cfg.client_dir);
-    let mut sum = Summary { legacy: true, ..Default::default() };
+    let mut sum = Summary {
+        legacy: true,
+        ..Default::default()
+    };
     let dl = patch_dir(&cfg.client_dir).join("dl");
-    let key_for = |name: &str| GrfKey::from_password(cfg.grf_passwords.get(name).map(|s| s.as_str()));
+    let key_for =
+        |name: &str| GrfKey::from_password(cfg.grf_passwords.get(name).map(|s| s.as_str()));
     let from = st.legacy_id;
     for (id, file) in items.into_iter().filter(|(id, _)| *id > from) {
         cfg.check_cancel()?;
@@ -899,16 +1161,29 @@ fn run_legacy(cfg: &Config, ev: &mut dyn FnMut(Event)) -> Result<Summary> {
         let tmp = dl.join(safe_rel(&file)?);
         let name = file.clone();
         let mut f = |done, total| {
-            ev(Event::Download { name: name.clone(), done, total });
+            ev(Event::Download {
+                name: name.clone(),
+                done,
+                total,
+            });
             !cfg.cancelled()
         };
         download(&join(&cfg.patch_url, &file), &tmp, 0, "", &mut f)?;
-        apply_auto(&cfg.client_dir, &cfg.legacy_default_grf, &tmp, &key_for, cfg.backup)?;
+        apply_auto(
+            &cfg.client_dir,
+            &cfg.legacy_default_grf,
+            &tmp,
+            &key_for,
+            cfg.backup,
+        )?;
         let _ = std::fs::remove_file(&tmp);
         st.legacy_id = id;
         st.hashes.clear();
         save_state(&cfg.client_dir, &st)?;
-        ev(Event::Applied { target: "classic".into(), id });
+        ev(Event::Applied {
+            target: "classic".into(),
+            id,
+        });
     }
     Ok(sum)
 }
@@ -927,7 +1202,11 @@ mod tests {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         let di = DataIniCfg {
             order: s(&["odin.grf", "@pack:comp", "data.grf"]),
-            packs: vec![Pack { id: "comp".into(), file: "odin-dark.grf".into(), ..Default::default() }],
+            packs: vec![Pack {
+                id: "comp".into(),
+                file: "odin-dark.grf".into(),
+                ..Default::default()
+            }],
         };
         // a player who used !dark before the patcher existed keeps the pack
         dataini::write(&ini, &s(&["odin.grf", "odin-dark.grf", "data.grf"])).unwrap();
@@ -936,19 +1215,43 @@ mod tests {
         dataini::write(&ini, &s(&["odin.grf", "data.grf"])).unwrap();
         assert_eq!(pack_choices(&d, &di).packs.get("comp"), None);
         // the patcher wrote the list; then !dark on in the game
-        save_prefs(&d, &Prefs { packs: BTreeMap::new(), last_data_ini: s(&["odin.grf", "data.grf"]) }).unwrap();
+        save_prefs(
+            &d,
+            &Prefs {
+                packs: BTreeMap::new(),
+                last_data_ini: s(&["odin.grf", "data.grf"]),
+            },
+        )
+        .unwrap();
         dataini::write(&ini, &s(&["odin.grf", "odin-dark.grf", "data.grf"])).unwrap();
         let p = pack_choices(&d, &di);
         assert_eq!(p.packs.get("comp"), Some(&true));
-        assert_eq!(dataini::plan(&di.order, &di.packs, &p.packs, &dataini::read(&ini)), s(&["odin.grf", "odin-dark.grf", "data.grf"]));
+        assert_eq!(
+            dataini::plan(&di.order, &di.packs, &p.packs, &dataini::read(&ini)),
+            s(&["odin.grf", "odin-dark.grf", "data.grf"])
+        );
         // !dark off in the game is taken over too
-        save_prefs(&d, &Prefs { packs: p.packs.clone(), last_data_ini: s(&["odin.grf", "odin-dark.grf", "data.grf"]) }).unwrap();
+        save_prefs(
+            &d,
+            &Prefs {
+                packs: p.packs.clone(),
+                last_data_ini: s(&["odin.grf", "odin-dark.grf", "data.grf"]),
+            },
+        )
+        .unwrap();
         dataini::write(&ini, &s(&["odin.grf", "data.grf"])).unwrap();
         assert_eq!(pack_choices(&d, &di).packs.get("comp"), Some(&false));
         // nothing changed outside: the stored choice (the patcher's switch) stays
         let mut on = BTreeMap::new();
         on.insert("comp".to_string(), true);
-        save_prefs(&d, &Prefs { packs: on, last_data_ini: s(&["odin.grf", "data.grf"]) }).unwrap();
+        save_prefs(
+            &d,
+            &Prefs {
+                packs: on,
+                last_data_ini: s(&["odin.grf", "data.grf"]),
+            },
+        )
+        .unwrap();
         assert_eq!(pack_choices(&d, &di).packs.get("comp"), Some(&true));
         let _ = std::fs::remove_dir_all(&d);
     }

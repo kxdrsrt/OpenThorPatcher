@@ -38,13 +38,19 @@ pub fn use_elevated_helper(program: PathBuf) {
 /// The helper part: call it first thing in `main`. Returns true when this process was started as the helper (it has
 /// started the game; the caller should exit).
 pub fn run_elevated_helper(args: &[String]) -> bool {
-    let Some(i) = args.iter().position(|a| a == HELPER_ARG) else { return false };
+    let Some(i) = args.iter().position(|a| a == HELPER_ARG) else {
+        return false;
+    };
     let rest = &args[i + 1..];
     if rest.len() >= 3 {
         let (dir, exe, token) = (PathBuf::from(&rest[0]), PathBuf::from(&rest[1]), &rest[2]);
         let token_ok = token.len() == 32 && token.chars().all(|c| c.is_ascii_hexdigit());
         if token_ok && exe.starts_with(&dir) && exe.is_file() {
-            let _ = Command::new(&exe).args(&rest[3..]).current_dir(&dir).env(ENV, token).spawn();
+            let _ = Command::new(&exe)
+                .args(&rest[3..])
+                .current_dir(&dir)
+                .env(ENV, token)
+                .spawn();
         }
     }
     true
@@ -70,16 +76,26 @@ impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Refused::Starting => write!(f, "The game is starting, please wait."),
-            Refused::Limit(1) => write!(f, "The game is already running. Only one game window is allowed."),
-            Refused::Limit(n) => write!(f, "The game is already running {n} times. No more game windows are allowed."),
+            Refused::Limit(1) => write!(
+                f,
+                "The game is already running. Only one game window is allowed."
+            ),
+            Refused::Limit(n) => write!(
+                f,
+                "The game is already running {n} times. No more game windows are allowed."
+            ),
         }
     }
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
-    let (a, b) = (a.canonicalize().unwrap_or_else(|_| a.to_path_buf()), b.canonicalize().unwrap_or_else(|_| b.to_path_buf()));
+    let (a, b) = (
+        a.canonicalize().unwrap_or_else(|_| a.to_path_buf()),
+        b.canonicalize().unwrap_or_else(|_| b.to_path_buf()),
+    );
     if cfg!(windows) {
-        a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
+        a.to_string_lossy()
+            .eq_ignore_ascii_case(&b.to_string_lossy())
     } else {
         a == b
     }
@@ -89,8 +105,15 @@ fn same_file(a: &Path, b: &Path) -> bool {
 pub fn running(exe: &Path) -> usize {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     let mut s = System::new();
-    s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::Always));
-    s.processes().values().filter(|p| p.exe().is_some_and(|e| same_file(e, exe))).count()
+    s.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_exe(UpdateKind::Always),
+    );
+    s.processes()
+        .values()
+        .filter(|p| p.exe().is_some_and(|e| same_file(e, exe)))
+        .count()
 }
 
 /// Waits until the process `pid` has ended (at most `max`). A self-update starts the new patcher while the old one is still
@@ -139,15 +162,24 @@ pub fn write_ticket(dir: &Path) -> Result<String> {
     std::fs::create_dir_all(&pd).map_err(|e| crate::io_err(&pd, e))?;
     for e in std::fs::read_dir(&pd).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().to_string();
-        let old = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() > TICKET_SECS);
+        let old = e
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|a| a.as_secs() > TICKET_SECS);
         if name.starts_with("launch-") && name.ends_with(".ticket") && old {
             let _ = std::fs::remove_file(e.path());
         }
     }
     let token = new_token();
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     let p = pd.join(format!("launch-{token}.ticket"));
-    std::fs::write(&p, format!("{{\"token\":\"{token}\",\"time\":{now}}}\n")).map_err(|e| crate::io_err(&p, e))?;
+    std::fs::write(&p, format!("{{\"token\":\"{token}\",\"time\":{now}}}\n"))
+        .map_err(|e| crate::io_err(&p, e))?;
     Ok(token)
 }
 
@@ -156,7 +188,10 @@ pub fn write_ticket(dir: &Path) -> Result<String> {
 pub fn start_checked(dir: &Path, exe: &str, args: &str, max_instances: u32) -> Result<()> {
     let full = dir.join(safe_rel(exe)?);
     if !full.is_file() {
-        return Err(msg(format!("{} not found in the client folder", full.display())));
+        return Err(msg(format!(
+            "{} not found in the client folder",
+            full.display()
+        )));
     }
     may_start(&full, max_instances).map_err(|r| msg(r.to_string()))?;
     ensure_client_dirs(dir);
@@ -186,7 +221,10 @@ fn ensure_client_dirs(dir: &Path) {
 pub fn start(dir: &Path, exe: &str, args: &str) -> Result<()> {
     let full = dir.join(safe_rel(exe)?);
     if !full.is_file() {
-        return Err(msg(format!("{} not found in the client folder", full.display())));
+        return Err(msg(format!(
+            "{} not found in the client folder",
+            full.display()
+        )));
     }
     spawn(dir, &full, args, None)
 }
@@ -200,26 +238,52 @@ fn spawn(dir: &Path, full: &Path, args: &str, token: Option<&str>) -> Result<()>
     }
     match c.spawn() {
         Ok(_) => Ok(()),
-        Err(e) if cfg!(windows) && e.raw_os_error() == Some(740) && token.is_some() && HELPER.get().is_some() => {
+        Err(e)
+            if cfg!(windows)
+                && e.raw_os_error() == Some(740)
+                && token.is_some()
+                && HELPER.get().is_some() =>
+        {
             let (helper, t) = (HELPER.get().unwrap(), token.unwrap());
-            let mut line = vec![HELPER_ARG.to_string(), win_quote(&dir.to_string_lossy()), win_quote(&full.to_string_lossy()), t.to_string()];
+            let mut line = vec![
+                HELPER_ARG.to_string(),
+                win_quote(&dir.to_string_lossy()),
+                win_quote(&full.to_string_lossy()),
+                t.to_string(),
+            ];
             line.extend(list.iter().map(|a| win_quote(a)));
             let ps = format!(
                 "Start-Process -FilePath '{}' -Verb RunAs -ArgumentList '{}'",
                 helper.display().to_string().replace('\'', "''"),
                 line.join(" ").replace('\'', "''")
             );
-            Command::new("powershell").args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps]).spawn().map(|_| ()).map_err(|e| crate::io_err(full, e))
+            Command::new("powershell")
+                .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| crate::io_err(full, e))
         }
         Err(e) if cfg!(windows) && e.raw_os_error() == Some(740) => {
-            let quoted = list.iter().map(|a| format!("'{}'", a.replace('\'', "''"))).collect::<Vec<_>>().join(",");
+            let quoted = list
+                .iter()
+                .map(|a| format!("'{}'", a.replace('\'', "''")))
+                .collect::<Vec<_>>()
+                .join(",");
             // no helper: the game starts elevated, but without the launch variable (UAC does not pass it on)
             let mut ps = String::new();
-            ps.push_str(&format!("Start-Process -FilePath '{}' -WorkingDirectory '{}' -Verb RunAs", full.display(), dir.display()));
+            ps.push_str(&format!(
+                "Start-Process -FilePath '{}' -WorkingDirectory '{}' -Verb RunAs",
+                full.display(),
+                dir.display()
+            ));
             if !quoted.is_empty() {
                 ps.push_str(&format!(" -ArgumentList {quoted}"));
             }
-            Command::new("powershell").args(["-NoProfile", "-Command", &ps]).spawn().map(|_| ()).map_err(|e| crate::io_err(full, e))
+            Command::new("powershell")
+                .args(["-NoProfile", "-Command", &ps])
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| crate::io_err(full, e))
         }
         Err(e) => Err(crate::io_err(full, e)),
     }
@@ -239,7 +303,10 @@ mod tests {
             let h = std::thread::spawn(move || c.wait().unwrap());
             wait_pid_gone(pid, Duration::from_secs(10));
             h.join().unwrap();
-            assert!(t.elapsed() < Duration::from_secs(5), "returns soon after the process ended");
+            assert!(
+                t.elapsed() < Duration::from_secs(5),
+                "returns soon after the process ended"
+            );
         }
         // a pid that does not exist returns at once
         let t = Instant::now();
@@ -253,9 +320,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("SaveData")).unwrap();
         ensure_client_dirs(&d);
-        assert!(d.join("SaveData").is_dir() && d.join("ScreenShot").is_dir() && d.join("Replay").is_dir());
-        let names: Vec<_> = std::fs::read_dir(&d).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_lowercase()).collect();
-        assert_eq!(names.iter().filter(|n| *n == "savedata").count(), 1, "an existing folder is not duplicated");
+        assert!(
+            d.join("SaveData").is_dir()
+                && d.join("ScreenShot").is_dir()
+                && d.join("Replay").is_dir()
+        );
+        let names: Vec<_> = std::fs::read_dir(&d)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_lowercase())
+            .collect();
+        assert_eq!(
+            names.iter().filter(|n| *n == "savedata").count(),
+            1,
+            "an existing folder is not duplicated"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -264,14 +343,22 @@ mod tests {
         let d = std::env::temp_dir().join(format!("otp-launch-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let t = write_ticket(&d).unwrap();
-        let body = std::fs::read_to_string(d.join("_patch").join(format!("launch-{t}.ticket"))).unwrap();
+        let body =
+            std::fs::read_to_string(d.join("_patch").join(format!("launch-{t}.ticket"))).unwrap();
         assert!(body.contains(&t) && t.len() == 32);
-        assert_ne!(write_ticket(&d).unwrap(), t, "every start gets its own token");
+        assert_ne!(
+            write_ticket(&d).unwrap(),
+            t,
+            "every start gets its own token"
+        );
         let exe = d.join("game.bin");
         std::fs::write(&exe, b"x").unwrap();
         *LAST.lock().unwrap() = Some((exe.clone(), Instant::now()));
         assert_eq!(may_start(&exe, 0), Err(Refused::Starting));
-        *LAST.lock().unwrap() = Some((exe.clone(), Instant::now() - DEBOUNCE - Duration::from_secs(1)));
+        *LAST.lock().unwrap() = Some((
+            exe.clone(),
+            Instant::now() - DEBOUNCE - Duration::from_secs(1),
+        ));
         assert_eq!(may_start(&exe, 0), Ok(()));
         // the test runner itself is running once
         let me = std::env::current_exe().unwrap();
@@ -284,11 +371,22 @@ mod tests {
     fn elevated_helper_starts_only_a_game_inside_the_folder_with_a_valid_token() {
         assert_eq!(win_quote("C:\\My Games\\RO\\"), "\"C:\\My Games\\RO\"");
         assert_eq!(win_quote("-1sak1"), "-1sak1");
-        assert!(!run_elevated_helper(&["openthor.exe".into()]), "a normal start is not the helper");
+        assert!(
+            !run_elevated_helper(&["openthor.exe".into()]),
+            "a normal start is not the helper"
+        );
         let d = std::env::temp_dir().join(format!("otp-helper-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let outside = std::env::temp_dir().join("otp-helper-outside.bin");
-        let a = |exe: &std::path::Path, tok: &str| vec!["x".to_string(), HELPER_ARG.into(), d.display().to_string(), exe.display().to_string(), tok.into()];
+        let a = |exe: &std::path::Path, tok: &str| {
+            vec![
+                "x".to_string(),
+                HELPER_ARG.into(),
+                d.display().to_string(),
+                exe.display().to_string(),
+                tok.into(),
+            ]
+        };
         // handled (returns true) but nothing is started: exe outside the folder, bad token, missing file
         assert!(run_elevated_helper(&a(&outside, &"a".repeat(32))));
         assert!(run_elevated_helper(&a(&d.join("game.exe"), "not-hex")));

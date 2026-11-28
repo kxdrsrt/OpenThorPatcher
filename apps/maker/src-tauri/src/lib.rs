@@ -6,6 +6,7 @@ use otp_core::apply::GrfKey;
 use otp_core::patchlist::PatchList;
 use otp_core::project::{scan_client, Project, ScanItem, Suggest};
 use otp_core::publish::{publish, site_files, PublishReport, SiteFile};
+use otp_core::shortcut;
 use serde::Serialize;
 use tauri::Emitter;
 
@@ -67,22 +68,40 @@ fn make_keys(dir: String) -> Res<Keys> {
     if !seed.exists() {
         otp_core::sign::keygen(d).map_err(err)?;
     }
-    let pub_hex = std::fs::read_to_string(d.join("patcher.pub")).map_err(err)?.trim().to_string();
-    Ok(Keys { seed_path: seed.display().to_string(), pub_hex })
+    let pub_hex = std::fs::read_to_string(d.join("patcher.pub"))
+        .map_err(err)?
+        .trim()
+        .to_string();
+    Ok(Keys {
+        seed_path: seed.display().to_string(),
+        pub_hex,
+    })
 }
 
 /// The signing key (and its public key) of the project in ONE password-protected file, read back before it counts.
 #[tauri::command]
 async fn keys_backup(path: String, out: String, password: String) -> Res<usize> {
-    tauri::async_runtime::spawn_blocking(move || otp_core::keybackup::backup(Path::new(&path), &[], Path::new(&out), &password).map_err(err)).await.map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || {
+        otp_core::keybackup::backup(Path::new(&path), &[], Path::new(&out), &password).map_err(err)
+    })
+    .await
+    .map_err(err)?
 }
 
 #[tauri::command]
-async fn keys_restore(path: String, file: String, password: String, force: bool) -> Res<Vec<otp_core::keybackup::Restored>> {
+async fn keys_restore(
+    path: String,
+    file: String,
+    password: String,
+    force: bool,
+) -> Res<Vec<otp_core::keybackup::Restored>> {
     tauri::async_runtime::spawn_blocking(move || {
         let bytes = std::fs::read(&file).map_err(err)?;
         let bundle = otp_core::keybackup::open(&bytes, &password).map_err(err)?;
-        let dir = Path::new(&path).parent().unwrap_or(Path::new(".")).to_path_buf();
+        let dir = Path::new(&path)
+            .parent()
+            .unwrap_or(Path::new("."))
+            .to_path_buf();
         otp_core::keybackup::restore(&bundle, Path::new(&path), Some(&dir), force).map_err(err)
     })
     .await
@@ -91,12 +110,22 @@ async fn keys_restore(path: String, file: String, password: String, force: bool)
 
 #[tauri::command]
 fn read_pub(dir: String) -> Res<String> {
-    Ok(std::fs::read_to_string(Path::new(&dir).join("patcher.pub")).map_err(err)?.trim().to_string())
+    Ok(std::fs::read_to_string(Path::new(&dir).join("patcher.pub"))
+        .map_err(err)?
+        .trim()
+        .to_string())
 }
 
-async fn run_publish(app: tauri::AppHandle, project: Project, grf_password: Option<String>, dry: bool) -> Res<PublishReport> {
+async fn run_publish(
+    app: tauri::AppHandle,
+    project: Project,
+    grf_password: Option<String>,
+    dry: bool,
+) -> Res<PublishReport> {
     tauri::async_runtime::spawn_blocking(move || {
-        let key = GrfKey::from_password(grf_password.as_deref()).map_err(err)?.0;
+        let key = GrfKey::from_password(grf_password.as_deref())
+            .map_err(err)?
+            .0;
         publish(&project, key, dry, &mut |line| {
             let _ = app.emit("log", line);
         })
@@ -107,12 +136,20 @@ async fn run_publish(app: tauri::AppHandle, project: Project, grf_password: Opti
 }
 
 #[tauri::command]
-async fn plan(app: tauri::AppHandle, project: Project, grf_password: Option<String>) -> Res<PublishReport> {
+async fn plan(
+    app: tauri::AppHandle,
+    project: Project,
+    grf_password: Option<String>,
+) -> Res<PublishReport> {
     run_publish(app, project, grf_password, true).await
 }
 
 #[tauri::command]
-async fn publish_site(app: tauri::AppHandle, project: Project, grf_password: Option<String>) -> Res<PublishReport> {
+async fn publish_site(
+    app: tauri::AppHandle,
+    project: Project,
+    grf_password: Option<String>,
+) -> Res<PublishReport> {
     run_publish(app, project, grf_password, false).await
 }
 
@@ -134,7 +171,9 @@ struct SiteStatus {
 
 #[tauri::command]
 fn site_status(project: Project) -> SiteStatus {
-    let list = std::fs::read(project.site.join("patchlist.json")).ok().and_then(|b| PatchList::parse(&b).ok());
+    let list = std::fs::read(project.site.join("patchlist.json"))
+        .ok()
+        .and_then(|b| PatchList::parse(&b).ok());
     match list {
         Some(l) => SiteStatus {
             published: true,
@@ -145,13 +184,26 @@ fn site_status(project: Project) -> SiteStatus {
             targets: l.targets.len(),
             signed: project.site.join("patchlist.json.sig").is_file(),
         },
-        None => SiteStatus { published: false, server: String::new(), updated: String::new(), patches: 0, files: 0, targets: 0, signed: false },
+        None => SiteStatus {
+            published: false,
+            server: String::new(),
+            updated: String::new(),
+            patches: 0,
+            files: 0,
+            targets: 0,
+            signed: false,
+        },
     }
 }
 
 /// Upload the site, a package and/or the external files to the project's targets (rclone, gh).
 #[tauri::command]
-async fn upload(project: Project, site: bool, external: bool, package: Option<String>) -> Res<Vec<otp_core::upload::Uploaded>> {
+async fn upload(
+    project: Project,
+    site: bool,
+    external: bool,
+    package: Option<String>,
+) -> Res<Vec<otp_core::upload::Uploaded>> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut all = Vec::new();
         let mut log = |_: &str| {};
@@ -162,7 +214,16 @@ async fn upload(project: Project, site: bool, external: bool, package: Option<St
             all.extend(otp_core::upload::upload_site(&project, &mut log).map_err(err)?);
         }
         if let Some(z) = package {
-            all.extend(otp_core::upload::upload_file(&project, std::path::Path::new(&z), &project.upload.package, "package", &mut log).map_err(err)?);
+            all.extend(
+                otp_core::upload::upload_file(
+                    &project,
+                    std::path::Path::new(&z),
+                    &project.upload.package,
+                    "package",
+                    &mut log,
+                )
+                .map_err(err)?,
+            );
         }
         Ok(all)
     })
@@ -172,7 +233,13 @@ async fn upload(project: Project, site: bool, external: bool, package: Option<St
 
 /// The client package for new players (`otp package`): ZIP of the published master client, patcher and patcher.json.
 #[tauri::command]
-async fn make_package(project: Project, out: String, patcher: Option<String>, patcher_json: Option<String>, include_external: bool) -> Res<otp_core::package::Report> {
+async fn make_package(
+    project: Project,
+    out: String,
+    patcher: Option<String>,
+    patcher_json: Option<String>,
+    include_external: bool,
+) -> Res<otp_core::package::Report> {
     tauri::async_runtime::spawn_blocking(move || {
         let o = otp_core::package::Options {
             out: out.into(),
@@ -188,7 +255,13 @@ async fn make_package(project: Project, out: String, patcher: Option<String>, pa
 
 /// The `patcher.json` a player's OpenThor Patcher needs next to its executable.
 #[tauri::command]
-fn patcher_config(project: Project, pub_hex: String, list_url: Option<String>, header_name: Option<String>, header_value: Option<String>) -> Res<String> {
+fn patcher_config(
+    project: Project,
+    pub_hex: String,
+    list_url: Option<String>,
+    header_name: Option<String>,
+    header_value: Option<String>,
+) -> Res<String> {
     let base = project.base_urls.first().cloned().unwrap_or_default();
     let mut v = serde_json::json!({
         "name": project.server,
@@ -203,14 +276,20 @@ fn patcher_config(project: Project, pub_hex: String, list_url: Option<String>, h
     let mut more: Vec<&String> = Vec::new();
     for u in project.base_urls.iter().skip(1).chain(project.sites.iter()) {
         let key = u.trim_end_matches('/');
-        if !u.is_empty() && key != base.trim_end_matches('/') && !more.iter().any(|m| m.trim_end_matches('/') == key) {
+        if !u.is_empty()
+            && key != base.trim_end_matches('/')
+            && !more.iter().any(|m| m.trim_end_matches('/') == key)
+        {
             more.push(u);
         }
     }
     if !more.is_empty() {
         v["fallback_urls"] = serde_json::json!(more);
     }
-    if let (Some(n), Some(val)) = (header_name.filter(|n| !n.is_empty()), header_value.filter(|n| !n.is_empty())) {
+    if let (Some(n), Some(val)) = (
+        header_name.filter(|n| !n.is_empty()),
+        header_value.filter(|n| !n.is_empty()),
+    ) {
         v["headers"] = serde_json::json!({ n: val });
     }
     serde_json::to_string_pretty(&v).map_err(err)
@@ -222,11 +301,26 @@ fn write_text(path: String, text: String) -> Res<()> {
 }
 
 const THEME_FILES: &[(&str, &[u8])] = &[
-    ("theme.json", include_bytes!("../../../patcher/ui/themes/default/theme.json")),
-    ("theme.css", include_bytes!("../../../patcher/ui/themes/default/theme.css")),
-    ("logo.png", include_bytes!("../../../patcher/ui/themes/default/logo.png")),
-    ("fonts/Cinzel.ttf", include_bytes!("../../../patcher/ui/themes/default/fonts/Cinzel.ttf")),
-    ("fonts/OFL.txt", include_bytes!("../../../patcher/ui/themes/default/fonts/OFL.txt")),
+    (
+        "theme.json",
+        include_bytes!("../../../patcher/ui/themes/default/theme.json"),
+    ),
+    (
+        "theme.css",
+        include_bytes!("../../../patcher/ui/themes/default/theme.css"),
+    ),
+    (
+        "logo.png",
+        include_bytes!("../../../patcher/ui/themes/default/logo.png"),
+    ),
+    (
+        "fonts/Cinzel.ttf",
+        include_bytes!("../../../patcher/ui/themes/default/fonts/Cinzel.ttf"),
+    ),
+    (
+        "fonts/OFL.txt",
+        include_bytes!("../../../patcher/ui/themes/default/fonts/OFL.txt"),
+    ),
 ];
 
 /// Writes the built-in theme into `<dir>/patcher-theme/` as a starting point for an own theme.
@@ -234,7 +328,10 @@ const THEME_FILES: &[(&str, &[u8])] = &[
 fn export_theme(dir: String) -> Res<String> {
     let root = Path::new(&dir).join("patcher-theme");
     if root.exists() {
-        return Err(format!("{} exists; rename or remove it first", root.display()));
+        return Err(format!(
+            "{} exists; rename or remove it first",
+            root.display()
+        ));
     }
     for (name, bytes) in THEME_FILES {
         let p = root.join(name);
@@ -246,17 +343,39 @@ fn export_theme(dir: String) -> Res<String> {
     Ok(root.display().to_string())
 }
 
+/// Turns a logo into `<dir>/patcher-theme/shortcut.ico`, the icon of the desktop shortcut the player's patcher creates.
+/// An existing icon is replaced.
+#[tauri::command]
+fn make_shortcut_icon(image: String, dir: String) -> Res<String> {
+    let bytes = std::fs::read(&image).map_err(|e| format!("cannot read {image}: {e}"))?;
+    let ico = shortcut::ico_from_image(&bytes)?;
+    let out = Path::new(&dir).join(shortcut::ICON_FILE);
+    if let Some(d) = out.parent() {
+        std::fs::create_dir_all(d).map_err(err)?;
+    }
+    std::fs::write(&out, ico).map_err(err)?;
+    Ok(out.display().to_string())
+}
+
 #[tauri::command]
 fn reveal(path: String) -> Res<()> {
     let p = Path::new(&path);
-    let dir = if p.is_dir() { p } else { p.parent().unwrap_or(p) };
+    let dir = if p.is_dir() {
+        p
+    } else {
+        p.parent().unwrap_or(p)
+    };
     #[cfg(target_os = "macos")]
     let cmd = "open";
     #[cfg(target_os = "windows")]
     let cmd = "explorer";
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     let cmd = "xdg-open";
-    std::process::Command::new(cmd).arg(dir).spawn().map(|_| ()).map_err(err)
+    std::process::Command::new(cmd)
+        .arg(dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(err)
 }
 
 pub fn run() {
@@ -281,6 +400,7 @@ pub fn run() {
             upload,
             write_text,
             export_theme,
+            make_shortcut_icon,
             reveal,
         ])
         .run(tauri::generate_context!())

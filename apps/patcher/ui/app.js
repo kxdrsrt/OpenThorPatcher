@@ -365,6 +365,7 @@ $("#about").addEventListener("close", () => { $("#scrim").hidden = true; });
 $("#btn-min").onclick = () => winCall("minimize");
 $("#btn-close").onclick = () => winCall("close");
 $("#s-pick").onclick = async () => { const d = await T.dialog.open({ directory: true, title: t("set.dir") }); if (d) $("#s-dir").value = d; };
+$("#s-shortcut").onclick = () => invoke("create_shortcut").then(() => toast(t("toast.shortcut"))).catch((e) => toast(I18N.err(e), "bad"));
 $("#s-lang").onchange = () => { info.language = $("#s-lang").value; useLanguage(info.language); langOptions(); };
 $("#dlg").addEventListener("close", () => { $("#scrim").hidden = true; saveSettings(); });
 $("#btn-update").onclick = () => patch(false);

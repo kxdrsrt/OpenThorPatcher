@@ -6,7 +6,11 @@ use otp_core::{apply::GrfKey, sign};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "otp", version, about = "OpenThor Patcher: publish a master client, patch player clients")]
+#[command(
+    name = "otp",
+    version,
+    about = "OpenThor Patcher: publish a master client, patch player clients"
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -215,10 +219,14 @@ fn password(confirm: bool) -> otp_core::Result<String> {
     if let Ok(p) = std::env::var("OTP_KEYS_PASSWORD") {
         return Ok(p);
     }
-    let pw = rpassword::prompt_password("Password for the key backup: ").map_err(|e| otp_core::msg(e.to_string()))?;
+    let pw = rpassword::prompt_password("Password for the key backup: ")
+        .map_err(|e| otp_core::msg(e.to_string()))?;
     if confirm {
         otp_core::keybackup::check_password(&pw)?;
-        if rpassword::prompt_password("Repeat the password: ").map_err(|e| otp_core::msg(e.to_string()))? != pw {
+        if rpassword::prompt_password("Repeat the password: ")
+            .map_err(|e| otp_core::msg(e.to_string()))?
+            != pw
+        {
             return Err(otp_core::msg("the passwords differ"));
         }
     }
@@ -229,13 +237,21 @@ fn real() -> otp_core::Result<()> {
     match Cli::parse().cmd {
         Cmd::Keygen { out } => {
             sign::keygen(&out)?;
-            println!("wrote {}/signing.seed (keep secret) and patcher.pub", out.display());
+            println!(
+                "wrote {}/signing.seed (keep secret) and patcher.pub",
+                out.display()
+            );
         }
         Cmd::KeysBackup { project, out, also } => {
             let n = otp_core::keybackup::backup(&project, &also, &out, &password(true)?)?;
             println!("{n} key file(s) saved encrypted to {} and read back successfully. Keep it in two places and remember the password.", out.display());
         }
-        Cmd::KeysRestore { file, project, extra_dir, force } => {
+        Cmd::KeysRestore {
+            file,
+            project,
+            extra_dir,
+            force,
+        } => {
             let bytes = std::fs::read(&file).map_err(|e| otp_core::io_err(&file, e))?;
             let bundle = otp_core::keybackup::open(&bytes, &password(false)?)?;
             for r in otp_core::keybackup::restore(&bundle, &project, extra_dir.as_deref(), force)? {
@@ -248,11 +264,23 @@ fn real() -> otp_core::Result<()> {
                 println!("{}", serde_json::to_string_pretty(&items)?);
             } else {
                 for i in items {
-                    println!("{:7} {:>10}  {}", format!("{:?}", i.suggest).to_lowercase(), human(i.size), i.path);
+                    println!(
+                        "{:7} {:>10}  {}",
+                        format!("{:?}", i.suggest).to_lowercase(),
+                        human(i.size),
+                        i.path
+                    );
                 }
             }
         }
-        Cmd::Init { project, server, client, site, base_url, seed } => {
+        Cmd::Init {
+            project,
+            server,
+            client,
+            site,
+            base_url,
+            seed,
+        } => {
             let mut p = Project::new(&server, client.clone(), site);
             p.base_urls = base_url;
             p.signing_seed = seed;
@@ -266,7 +294,12 @@ fn real() -> otp_core::Result<()> {
             p.save(&project)?;
             println!("wrote {} ({} GRF target(s), {} synced file(s)); edit it, then run `otp publish --project`", project.display(), p.thor.len(), p.sync.len());
         }
-        Cmd::Publish { project, dry_run, grf_password, json } => {
+        Cmd::Publish {
+            project,
+            dry_run,
+            grf_password,
+            json,
+        } => {
             let p = Project::load(&project)?;
             let key = GrfKey::from_password(grf_password.as_deref())?.0;
             let r = publish(&p, key, dry_run, &mut |s| {
@@ -286,15 +319,35 @@ fn real() -> otp_core::Result<()> {
                 );
             }
         }
-        Cmd::Patch { url, client, pub_key, grf_password, keep_backup, dry_run, check, header, header_host, fallback_url, proxy, legacy_grf, parallel, max_kbps } => {
+        Cmd::Patch {
+            url,
+            client,
+            pub_key,
+            grf_password,
+            keep_backup,
+            dry_run,
+            check,
+            header,
+            header_host,
+            fallback_url,
+            proxy,
+            legacy_grf,
+            parallel,
+            max_kbps,
+        } => {
             let mut cfg = Config::new(url, client);
             for s in grf_password {
-                let (n, p) = s.split_once('=').ok_or_else(|| otp_core::msg("--grf-password needs name=password"))?;
+                let (n, p) = s
+                    .split_once('=')
+                    .ok_or_else(|| otp_core::msg("--grf-password needs name=password"))?;
                 cfg.grf_passwords.insert(n.to_string(), p.to_string());
             }
             for h in header {
-                let (k, v) = h.split_once(':').ok_or_else(|| otp_core::msg("--header needs \"Name: value\""))?;
-                cfg.headers.push((k.trim().to_string(), v.trim().to_string()));
+                let (k, v) = h
+                    .split_once(':')
+                    .ok_or_else(|| otp_core::msg("--header needs \"Name: value\""))?;
+                cfg.headers
+                    .push((k.trim().to_string(), v.trim().to_string()));
             }
             cfg.header_hosts = header_host;
             cfg.fallback_urls = fallback_url;
@@ -326,10 +379,21 @@ fn real() -> otp_core::Result<()> {
                 s.patches_applied.len(),
                 s.repaired.len(),
                 s.removed.len(),
-                if s.data_ini_written { ", DATA.INI updated" } else { "" }
+                if s.data_ini_written {
+                    ", DATA.INI updated"
+                } else {
+                    ""
+                }
             );
         }
-        Cmd::SelfUpdate { url, pub_key, exe, current, platform, fallback_url } => {
+        Cmd::SelfUpdate {
+            url,
+            pub_key,
+            exe,
+            current,
+            platform,
+            fallback_url,
+        } => {
             let mut cfg = Config::new(url, exe.parent().map(PathBuf::from).unwrap_or_default());
             cfg.pub_key = Some(pub_key);
             cfg.fallback_urls = fallback_url;
@@ -354,28 +418,66 @@ fn real() -> otp_core::Result<()> {
                 }
                 true
             })?;
-            let size = std::fs::metadata(&out).map_err(|e| otp_core::io_err(&out, e))?.len();
-            println!("{}: {} bytes, sha256 {}", out.display(), size, otp_core::sha256_file(&out)?);
+            let size = std::fs::metadata(&out)
+                .map_err(|e| otp_core::io_err(&out, e))?
+                .len();
+            println!(
+                "{}: {} bytes, sha256 {}",
+                out.display(),
+                size,
+                otp_core::sha256_file(&out)?
+            );
         }
-        Cmd::Package { project, out, patcher, patcher_json, include_external } => {
+        Cmd::Package {
+            project,
+            out,
+            patcher,
+            patcher_json,
+            include_external,
+        } => {
             let p = Project::load(&project)?;
             let patcher_json = match patcher_json {
                 Some(f) => Some(std::fs::read_to_string(&f).map_err(|e| otp_core::io_err(&f, e))?),
                 None => None,
             };
-            let r = otp_core::package::package(&p, &otp_core::package::Options { out, patcher, patcher_json, include_external }, &mut |s| println!("{s}"))?;
+            let r = otp_core::package::package(
+                &p,
+                &otp_core::package::Options {
+                    out,
+                    patcher,
+                    patcher_json,
+                    include_external,
+                },
+                &mut |s| println!("{s}"),
+            )?;
             for w in &r.warnings {
                 println!("warning: {w}");
             }
             if !r.left_out.is_empty() {
-                println!("left out (the patcher downloads them): {}", r.left_out.join(", "));
+                println!(
+                    "left out (the patcher downloads them): {}",
+                    r.left_out.join(", ")
+                );
             }
-            println!("{}: {} files, {} bytes, sha256 {}", r.out.display(), r.files, r.size, r.sha256);
+            println!(
+                "{}: {} files, {} bytes, sha256 {}",
+                r.out.display(),
+                r.files,
+                r.size,
+                r.sha256
+            );
         }
-        Cmd::Upload { project, site, package, external } => {
+        Cmd::Upload {
+            project,
+            site,
+            package,
+            external,
+        } => {
             let p = Project::load(&project)?;
             if !site && package.is_none() && !external {
-                return Err(otp_core::msg("give --site, --package <zip> and/or --external"));
+                return Err(otp_core::msg(
+                    "give --site, --package <zip> and/or --external",
+                ));
             }
             let mut log = |s: &str| println!("{s}");
             let mut all = Vec::new();
@@ -386,10 +488,21 @@ fn real() -> otp_core::Result<()> {
                 all.extend(otp_core::upload::upload_site(&p, &mut log)?);
             }
             if let Some(z) = package {
-                all.extend(otp_core::upload::upload_file(&p, &z, &p.upload.package, "package", &mut log)?);
+                all.extend(otp_core::upload::upload_file(
+                    &p,
+                    &z,
+                    &p.upload.package,
+                    "package",
+                    &mut log,
+                )?);
             }
             for u in all {
-                println!("uploaded {} to {}{}", u.what, u.target, u.link.map(|l| format!(" ({l})")).unwrap_or_default());
+                println!(
+                    "uploaded {} to {}{}",
+                    u.what,
+                    u.target,
+                    u.link.map(|l| format!(" ({l})")).unwrap_or_default()
+                );
             }
         }
         Cmd::News { from } => {
@@ -397,13 +510,23 @@ fn real() -> otp_core::Result<()> {
                 println!("{} {}\n{}\n", n.date, n.title, n.body);
             }
         }
-        Cmd::Pack { url, client, id, on, off } => {
+        Cmd::Pack {
+            url,
+            client,
+            id,
+            on,
+            off,
+        } => {
             if !on && !off {
                 return Err(otp_core::msg("give --on or --off"));
             }
             let cfg = Config::new(url, client);
             let changed = set_pack(&cfg, &id, on)?;
-            println!("pack {id} {}; DATA.INI {}", if on { "on" } else { "off" }, if changed { "updated" } else { "unchanged" });
+            println!(
+                "pack {id} {}; DATA.INI {}",
+                if on { "on" } else { "off" },
+                if changed { "updated" } else { "unchanged" }
+            );
         }
     }
     Ok(())

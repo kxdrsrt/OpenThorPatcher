@@ -44,18 +44,43 @@ pub struct PublishReport {
 /// OdinGuard hook: the master client's GRFs into the profile (old versions stay accepted while players patch), then
 /// the public GRF manifest into the site. The server config must be rebuilt and deployed before players patch.
 pub fn odinguard_hook(p: &Project, log: &mut dyn FnMut(&str)) -> Result<String> {
-    let Some(o) = &p.odinguard else { return Ok(String::new()) };
+    let Some(o) = &p.odinguard else {
+        return Ok(String::new());
+    };
     let og = o.og.clone().unwrap_or_else(|| "og".into());
     let run = |args: Vec<std::ffi::OsString>| -> Result<String> {
-        let out = std::process::Command::new(&og).args(&args).output().map_err(|e| msg(format!("OdinGuard: {} could not be started: {e}", og.display())))?;
-        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let out = std::process::Command::new(&og)
+            .args(&args)
+            .output()
+            .map_err(|e| {
+                msg(format!(
+                    "OdinGuard: {} could not be started: {e}",
+                    og.display()
+                ))
+            })?;
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
         if out.status.success() {
             Ok(text.trim().to_string())
         } else {
-            Err(msg(format!("OdinGuard: og {} failed: {}", args.first().map(|a| a.to_string_lossy().into_owned()).unwrap_or_default(), text.trim())))
+            Err(msg(format!(
+                "OdinGuard: og {} failed: {}",
+                args.first()
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                text.trim()
+            )))
         }
     };
-    let mut scan: Vec<std::ffi::OsString> = vec!["grf-scan".into(), "--keep-previous".into(), "--client".into(), p.client.clone().into()];
+    let mut scan: Vec<std::ffi::OsString> = vec![
+        "grf-scan".into(),
+        "--keep-previous".into(),
+        "--client".into(),
+        p.client.clone().into(),
+    ];
     if o.full {
         scan.push("--full".into());
     }
@@ -67,15 +92,26 @@ pub fn odinguard_hook(p: &Project, log: &mut dyn FnMut(&str)) -> Result<String> 
     let before = std::fs::read(&o.profile).ok();
     let a = run(scan)?;
     let changed = std::fs::read(&o.profile).ok() != before;
-    let b = run(vec!["grf-manifest".into(), o.profile.clone().into(), "-o".into(), p.site.join("grf-manifest.json").into()])?;
+    let b = run(vec![
+        "grf-manifest".into(),
+        o.profile.clone().into(),
+        "-o".into(),
+        p.site.join("grf-manifest.json").into(),
+    ])?;
     // signed like the patch list, so a mirror cannot change what the patcher compares against
     if let Some(seed) = &p.signing_seed {
         let m = p.site.join("grf-manifest.json");
         let bytes = std::fs::read(&m).map_err(|e| io_err(&m, e))?;
-        write_atomic(&p.site.join("grf-manifest.json.sig"), sign::sign(seed, &bytes)?.as_bytes())?;
+        write_atomic(
+            &p.site.join("grf-manifest.json.sig"),
+            sign::sign(seed, &bytes)?.as_bytes(),
+        )?;
     }
     let text = format!("{a}\n{b}");
-    for l in text.lines().filter(|l| changed || !l.contains("rebuild and deploy")) {
+    for l in text
+        .lines()
+        .filter(|l| changed || !l.contains("rebuild and deploy"))
+    {
         log(&format!("OdinGuard: {l}"));
     }
     if changed {
@@ -98,7 +134,10 @@ type Hashes = BTreeMap<Vec<u8>, (usize, String)>;
 /// name key -> (entry index, sha256 of the content); the last entry of a path wins, like in the client.
 fn hash_archive(a: &Archive) -> Result<Hashes> {
     let n = a.len();
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(16);
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .min(16);
     let chunk = n.div_ceil(threads).max(1);
     let mut parts: Vec<Result<Vec<(usize, String)>>> = Vec::new();
     std::thread::scope(|s| {
@@ -118,7 +157,10 @@ fn hash_archive(a: &Archive) -> Result<Hashes> {
             })
             .collect();
         for h in hs {
-            parts.push(h.join().unwrap_or_else(|_| Err(msg("hash thread panicked"))));
+            parts.push(
+                h.join()
+                    .unwrap_or_else(|_| Err(msg("hash thread panicked"))),
+            );
         }
     });
     let mut by_key = Hashes::new();
@@ -144,7 +186,10 @@ fn stem(rel: &str) -> String {
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "grf".into())
-        .replace(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_', "_")
+        .replace(
+            |c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_',
+            "_",
+        )
 }
 
 fn norm(rel: &str) -> String {
@@ -160,10 +205,18 @@ pub fn expand_sync(p: &Project) -> Result<Vec<String>> {
             Some(dir) => {
                 let root = p.client.join(safe_rel(dir)?);
                 if !root.is_dir() {
-                    return Err(msg(format!("sync folder {dir} is not in the master client")));
+                    return Err(msg(format!(
+                        "sync folder {dir} is not in the master client"
+                    )));
                 }
                 for f in crate::project::folder_files(&root) {
-                    let rel = f.strip_prefix(&p.client).unwrap_or(&f).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+                    let rel = f
+                        .strip_prefix(&p.client)
+                        .unwrap_or(&f)
+                        .components()
+                        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                        .collect::<Vec<_>>()
+                        .join("/");
                     if !out.contains(&rel) {
                         out.push(rel);
                     }
@@ -184,14 +237,21 @@ fn check_project(p: &Project) -> Result<()> {
         return Err(msg("the project needs a server name"));
     }
     if !p.client.is_dir() {
-        return Err(msg(format!("master client folder {} does not exist", p.client.display())));
+        return Err(msg(format!(
+            "master client folder {} does not exist",
+            p.client.display()
+        )));
     }
     if p.base_urls.is_empty() && p.url_map.is_empty() {
-        return Err(msg("give at least one mirror base URL (or a full link for every file in the URL map)"));
+        return Err(msg(
+            "give at least one mirror base URL (or a full link for every file in the URL map)",
+        ));
     }
     for t in &p.thor {
         if p.sync.iter().any(|s| norm(s) == norm(t)) {
-            return Err(msg(format!("{t} is listed for patching and for whole-file sync; pick one")));
+            return Err(msg(format!(
+                "{t} is listed for patching and for whole-file sync; pick one"
+            )));
         }
     }
     for (e, links) in &p.external {
@@ -207,25 +267,37 @@ fn check_project(p: &Project) -> Result<()> {
         let base = r.trim_end_matches("/*").trim_end_matches("\\*");
         safe_rel(base)?;
         if p.sync.iter().chain(&p.thor).any(|s| norm(s) == norm(base)) {
-            return Err(msg(format!("{r} is removed and also published; remove one of the two")));
+            return Err(msg(format!(
+                "{r} is removed and also published; remove one of the two"
+            )));
         }
     }
     Ok(())
 }
 
-pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn FnMut(&str)) -> Result<PublishReport> {
+pub fn publish(
+    p: &Project,
+    grf_key: Option<Key>,
+    dry_run: bool,
+    log: &mut dyn FnMut(&str),
+) -> Result<PublishReport> {
     check_project(p)?;
     let list_path = p.site.join("patchlist.json");
     let mut list: PatchList = match std::fs::read(&list_path) {
         Ok(b) => PatchList::parse(&b)?,
-        Err(_) => PatchList { schema: SCHEMA, ..Default::default() },
+        Err(_) => PatchList {
+            schema: SCHEMA,
+            ..Default::default()
+        },
     };
     list.schema = SCHEMA;
     list.server = p.server.clone();
     list.base_url = p.base_urls.clone();
     for u in &p.sites {
         if !crate::sync::is_site_url(u) {
-            return Err(msg(format!("'{u}' is not a patch site address (http://, https:// or file://)")));
+            return Err(msg(format!(
+                "'{u}' is not a patch site address (http://, https:// or file://)"
+            )));
         }
     }
     list.sites = p.sites.clone();
@@ -244,7 +316,10 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
     list.changelog = p.changelog.clone();
     list.status_url = p.status_url.clone();
     list.status_realm = p.status_realm.clone();
-    let mut rep = PublishReport { dry_run, ..Default::default() };
+    let mut rep = PublishReport {
+        dry_run,
+        ..Default::default()
+    };
     if !p.news_from.is_empty() {
         match crate::midgard::fetch_news(&p.news_from) {
             Ok(n) => {
@@ -252,17 +327,26 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
                 list.news = n;
             }
             Err(e) => {
-                log(&format!("warning: news from {} not reachable ({e}); the news of the last publish stay", p.news_from));
+                log(&format!(
+                    "warning: news from {} not reachable ({e}); the news of the last publish stay",
+                    p.news_from
+                ));
                 list.news = previous_news;
             }
         }
     }
     let plan = |rep: &mut PublishReport, kind: &str, name: &str, detail: String, size: u64| {
-        rep.plan.push(PlanItem { kind: kind.into(), name: name.into(), detail, size });
+        rep.plan.push(PlanItem {
+            kind: kind.into(),
+            name: name.into(),
+            detail,
+            size,
+        });
     };
 
     // whole files; `folder/*` means every file below the folder
-    let old_files: HashMap<String, FileEntry> = list.files.drain(..).map(|f| (f.path.clone(), f)).collect();
+    let old_files: HashMap<String, FileEntry> =
+        list.files.drain(..).map(|f| (f.path.clone(), f)).collect();
     for rel in &expand_sync(p)? {
         let rel = norm(rel);
         let src = p.client.join(&rel);
@@ -272,7 +356,8 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
         let sha = sha256_file(&src)?;
         let size = std::fs::metadata(&src).map_err(|e| io_err(&src, e))?.len();
         let dest = p.site.join("files").join(&rel);
-        let unchanged = old_files.get(&rel).is_some_and(|f| f.sha256 == sha) && (dest.is_file() || dry_run);
+        let unchanged =
+            old_files.get(&rel).is_some_and(|f| f.sha256 == sha) && (dest.is_file() || dry_run);
         if !unchanged {
             if !dry_run {
                 if let Some(d) = dest.parent() {
@@ -284,7 +369,13 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
             plan(&mut rep, "file", &rel, "new or changed".into(), size);
             rep.files_updated.push(rel.clone());
         }
-        list.files.push(FileEntry { path: rel.clone(), size, sha256: sha, url: format!("files/{rel}"), mirrors: vec![] });
+        list.files.push(FileEntry {
+            path: rel.clone(),
+            size,
+            sha256: sha,
+            url: format!("files/{rel}"),
+            mirrors: vec![],
+        });
     }
 
     // external files: only size, hash and links; the file itself stays where the operator put it
@@ -292,24 +383,43 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
         let rel = norm(rel);
         let src = p.client.join(&rel);
         if !src.is_file() {
-            return Err(msg(format!("external file {rel} is not in the master client")));
+            return Err(msg(format!(
+                "external file {rel} is not in the master client"
+            )));
         }
         let size = std::fs::metadata(&src).map_err(|e| io_err(&src, e))?.len();
         let old = old_files.get(&rel);
         // the hash of a big file is only computed again when its size changed or it was not known
         let sha = match old {
-            Some(f) if f.size == size && std::env::var_os("OTP_REHASH").is_none() => f.sha256.clone(),
+            Some(f) if f.size == size && std::env::var_os("OTP_REHASH").is_none() => {
+                f.sha256.clone()
+            }
             _ => {
                 log(&format!("hashing {rel} ..."));
                 sha256_file(&src)?
             }
         };
         if old.is_none_or(|f| f.sha256 != sha) {
-            log(&format!("external {rel} ({size} bytes): players without this version download it from {}", links[0]));
-            plan(&mut rep, "external", &rel, format!("{} link(s), not uploaded with the site", links.len()), size);
+            log(&format!(
+                "external {rel} ({size} bytes): players without this version download it from {}",
+                links[0]
+            ));
+            plan(
+                &mut rep,
+                "external",
+                &rel,
+                format!("{} link(s), not uploaded with the site", links.len()),
+                size,
+            );
             rep.files_updated.push(rel.clone());
         }
-        list.files.push(FileEntry { path: rel.clone(), size, sha256: sha, url: links[0].clone(), mirrors: links[1..].to_vec() });
+        list.files.push(FileEntry {
+            path: rel.clone(),
+            size,
+            sha256: sha,
+            url: links[0].clone(),
+            mirrors: links[1..].to_vec(),
+        });
     }
 
     // Thor targets
@@ -327,20 +437,44 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
             Err(_) => None,
         };
         let new_state = State {
-            entries: now.iter().map(|(_, (i, sha))| (hex::encode(arc.entries()[*i].name.as_bytes()), sha.clone())).collect(),
+            entries: now
+                .iter()
+                .map(|(_, (i, sha))| (hex::encode(arc.entries()[*i].name.as_bytes()), sha.clone()))
+                .collect(),
         };
 
         let Some(prev) = prev else {
             let base = sha256_file(&src)?;
-            list.targets.insert(rel.clone(), Target { baseline_sha256: base.clone(), full: None, full_id: 0, current_sha256: base, current_id: 0 });
+            list.targets.insert(
+                rel.clone(),
+                Target {
+                    baseline_sha256: base.clone(),
+                    full: None,
+                    full_id: 0,
+                    current_sha256: base,
+                    current_id: 0,
+                },
+            );
             if !dry_run {
                 write_atomic(&state_path, &serde_json::to_vec(&new_state)?)?;
                 if p.full {
                     publish_full(p, &mut list, rel, &src)?;
                 }
             }
-            log(&format!("baseline {rel}: patching starts from this version ({} entries)", now.len()));
-            plan(&mut rep, "baseline", rel, format!("{} entries; players need this version as their starting point", now.len()), 0);
+            log(&format!(
+                "baseline {rel}: patching starts from this version ({} entries)",
+                now.len()
+            ));
+            plan(
+                &mut rep,
+                "baseline",
+                rel,
+                format!(
+                    "{} entries; players need this version as their starting point",
+                    now.len()
+                ),
+                0,
+            );
             rep.baselines.push(rel.clone());
             continue;
         };
@@ -365,7 +499,11 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
                 _ => {}
             }
         }
-        let removed: Vec<&Vec<u8>> = old.iter().filter(|(k, _)| !now.contains_key(*k)).map(|(_, (raw, _))| raw).collect();
+        let removed: Vec<&Vec<u8>> = old
+            .iter()
+            .filter(|(k, _)| !now.contains_key(*k))
+            .map(|(_, (raw, _))| raw)
+            .collect();
         if changed_idx.is_empty() && removed.is_empty() {
             log(&format!("{rel}: no changes"));
         } else {
@@ -374,21 +512,43 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
             let detail = format!("{added} new, {changed} changed, {} removed", removed.len());
             let mut size = 0;
             if !dry_run {
-                let mut files: Vec<ThorFile> = Vec::with_capacity(changed_idx.len() + removed.len());
+                let mut files: Vec<ThorFile> =
+                    Vec::with_capacity(changed_idx.len() + removed.len());
                 for i in &changed_idx {
-                    files.push(ThorFile { name: arc.entries()[*i].name.clone(), data: Some(arc.read(*i)?.data) });
+                    files.push(ThorFile {
+                        name: arc.entries()[*i].name.clone(),
+                        data: Some(arc.read(*i)?.data),
+                    });
                 }
                 for raw in &removed {
-                    files.push(ThorFile { name: GrfPath::new((*raw).clone()), data: None });
+                    files.push(ThorFile {
+                        name: GrfPath::new((*raw).clone()),
+                        data: None,
+                    });
                 }
                 let dest = p.site.join(&file);
                 if let Some(d) = dest.parent() {
                     std::fs::create_dir_all(d).map_err(|e| io_err(d, e))?;
                 }
-                let opts = ThorOptions { merge_into_grf: true, target_grf: rel.as_bytes().to_vec(), overwrite: true, integrity: false, ..Default::default() };
+                let opts = ThorOptions {
+                    merge_into_grf: true,
+                    target_grf: rel.as_bytes().to_vec(),
+                    overwrite: true,
+                    integrity: false,
+                    ..Default::default()
+                };
                 thor::write(&dest, &files, &opts)?;
-                size = std::fs::metadata(&dest).map_err(|e| io_err(&dest, e))?.len();
-                list.patches.push(PatchEntry { id, target: rel.clone(), file: file.clone(), size, sha256: sha256_file(&dest)?, url: String::new() });
+                size = std::fs::metadata(&dest)
+                    .map_err(|e| io_err(&dest, e))?
+                    .len();
+                list.patches.push(PatchEntry {
+                    id,
+                    target: rel.clone(),
+                    file: file.clone(),
+                    size,
+                    sha256: sha256_file(&dest)?,
+                    url: String::new(),
+                });
             }
             log(&format!("patch  {file}: {detail}, {size} bytes"));
             plan(&mut rep, "patch", &file, detail.clone(), size);
@@ -399,8 +559,19 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
             if p.full {
                 publish_full(p, &mut list, rel, &src)?;
             }
-            let id = list.patches.iter().filter(|x| &x.target == rel).map(|x| x.id).max().unwrap_or(0);
-            let unchanged = list.targets.get(rel).is_some_and(|t| t.current_id == id && !t.current_sha256.is_empty()) && changed_idx.is_empty() && removed.is_empty();
+            let id = list
+                .patches
+                .iter()
+                .filter(|x| &x.target == rel)
+                .map(|x| x.id)
+                .max()
+                .unwrap_or(0);
+            let unchanged = list
+                .targets
+                .get(rel)
+                .is_some_and(|t| t.current_id == id && !t.current_sha256.is_empty())
+                && changed_idx.is_empty()
+                && removed.is_empty();
             if !unchanged {
                 let sha = sha256_file(&src)?;
                 if let Some(t) = list.targets.get_mut(rel) {
@@ -411,7 +582,13 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
         }
     }
     for r in &list.remove {
-        plan(&mut rep, "remove", r, "deleted from player clients".into(), 0);
+        plan(
+            &mut rep,
+            "remove",
+            r,
+            "deleted from player clients".into(),
+            0,
+        );
     }
 
     // patcher programs for the self-update
@@ -420,14 +597,24 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
         let mut rel_files = BTreeMap::new();
         for (platform, src) in &pc.files {
             if !src.is_file() {
-                return Err(msg(format!("patcher program for {platform} not found: {}", src.display())));
+                return Err(msg(format!(
+                    "patcher program for {platform} not found: {}",
+                    src.display()
+                )));
             }
-            let name = src.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "openthor".into());
+            let name = src
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "openthor".into());
             let rel = format!("{platform}/{name}");
             let sha = sha256_file(src)?;
             let size = std::fs::metadata(src).map_err(|e| io_err(src, e))?.len();
             let dest = p.site.join("patcher").join(&rel);
-            let same = old_patcher.as_ref().and_then(|o| o.files.get(platform)).is_some_and(|f| f.sha256 == sha) && dest.is_file();
+            let same = old_patcher
+                .as_ref()
+                .and_then(|o| o.files.get(platform))
+                .is_some_and(|f| f.sha256 == sha)
+                && dest.is_file();
             if !same {
                 if !dry_run {
                     if let Some(d) = dest.parent() {
@@ -436,16 +623,43 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
                     std::fs::copy(src, &dest).map_err(|e| io_err(src, e))?;
                 }
                 log(&format!("patcher {} {rel} ({size} bytes)", pc.version));
-                plan(&mut rep, "patcher", &rel, format!("self-update to {}", pc.version), size);
+                plan(
+                    &mut rep,
+                    "patcher",
+                    &rel,
+                    format!("self-update to {}", pc.version),
+                    size,
+                );
             }
-            let url = p.url_map.get(&format!("patcher/{rel}")).cloned().unwrap_or_else(|| format!("patcher/{rel}"));
-            rel_files.insert(platform.clone(), FileEntry { path: rel, size, sha256: sha, url, mirrors: vec![] });
+            let url = p
+                .url_map
+                .get(&format!("patcher/{rel}"))
+                .cloned()
+                .unwrap_or_else(|| format!("patcher/{rel}"));
+            rel_files.insert(
+                platform.clone(),
+                FileEntry {
+                    path: rel,
+                    size,
+                    sha256: sha,
+                    url,
+                    mirrors: vec![],
+                },
+            );
         }
-        list.patcher = Some(PatcherRelease { version: pc.version.clone(), notes: pc.notes.clone(), files: rel_files });
+        list.patcher = Some(PatcherRelease {
+            version: pc.version.clone(),
+            notes: pc.notes.clone(),
+            files: rel_files,
+        });
     }
 
     // full links for cloud hosting
-    for f in list.files.iter_mut().filter(|f| !p.external.contains_key(&f.path)) {
+    for f in list
+        .files
+        .iter_mut()
+        .filter(|f| !p.external.contains_key(&f.path))
+    {
         if let Some(u) = p.url_map.get(&format!("files/{}", f.path)) {
             f.url = u.clone();
         }
@@ -461,23 +675,59 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
         }
     }
     let missing: Vec<String> = if p.base_urls.is_empty() {
-        list.files.iter().filter(|f| !crate::providers::is_absolute(&f.url)).map(|f| f.path.clone()).chain(
-            list.patches.iter().filter(|x| !crate::providers::is_absolute(&x.url)).map(|x| x.file.clone())).chain(
-            list.patcher.iter().flat_map(|r| r.files.values()).filter(|f| !crate::providers::is_absolute(&f.url)).map(|f| format!("patcher/{}", f.path))).collect()
+        list.files
+            .iter()
+            .filter(|f| !crate::providers::is_absolute(&f.url))
+            .map(|f| f.path.clone())
+            .chain(
+                list.patches
+                    .iter()
+                    .filter(|x| !crate::providers::is_absolute(&x.url))
+                    .map(|x| x.file.clone()),
+            )
+            .chain(
+                list.patcher
+                    .iter()
+                    .flat_map(|r| r.files.values())
+                    .filter(|f| !crate::providers::is_absolute(&f.url))
+                    .map(|f| format!("patcher/{}", f.path)),
+            )
+            .collect()
     } else {
         vec![]
     };
     if !missing.is_empty() {
-        return Err(msg(format!("no mirror base URL and no full link for: {}", missing.join(", "))));
+        return Err(msg(format!(
+            "no mirror base URL and no full link for: {}",
+            missing.join(", ")
+        )));
     }
 
     if rep.plan.is_empty() {
-        plan(&mut rep, "none", "", "the patch site is up to date".into(), 0);
+        plan(
+            &mut rep,
+            "none",
+            "",
+            "the patch site is up to date".into(),
+            0,
+        );
     }
     if let Some(o) = &p.odinguard {
-        plan(&mut rep, "odinguard", "grf-manifest.json", format!("og grf-scan into {}, then the GRF manifest", o.profile.display()), 0);
+        plan(
+            &mut rep,
+            "odinguard",
+            "grf-manifest.json",
+            format!(
+                "og grf-scan into {}, then the GRF manifest",
+                o.profile.display()
+            ),
+            0,
+        );
         if dry_run {
-            log(&format!("OdinGuard: would run og grf-scan into {} and write grf-manifest.json", o.profile.display()));
+            log(&format!(
+                "OdinGuard: would run og grf-scan into {} and write grf-manifest.json",
+                o.profile.display()
+            ));
         }
     }
     if dry_run {
@@ -496,7 +746,9 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
         }
         v
     };
-    let previous = std::fs::read(&list_path).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let previous = std::fs::read(&list_path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
     let changed = match previous {
         Some(prev) => strip(prev) != strip(serde_json::to_value(&list)?),
         None => true,
@@ -508,7 +760,10 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
     let json = serde_json::to_vec_pretty(&list)?;
     write_atomic(&list_path, &json)?;
     if let Some(seed) = &p.signing_seed {
-        write_atomic(&p.site.join("patchlist.json.sig"), sign::sign(seed, &json)?.as_bytes())?;
+        write_atomic(
+            &p.site.join("patchlist.json.sig"),
+            sign::sign(seed, &json)?.as_bytes(),
+        )?;
     } else {
         log("warning: no signing key, the patch list is not signed");
     }
@@ -520,22 +775,51 @@ pub fn publish(p: &Project, grf_key: Option<Key>, dry_run: bool, log: &mut dyn F
 }
 
 fn git(site: &Path, args: &[&str]) -> Result<String> {
-    let o = std::process::Command::new("git").arg("-C").arg(site).args(args).output().map_err(|e| msg(format!("git could not be started: {e}")))?;
-    let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    let o = std::process::Command::new("git")
+        .arg("-C")
+        .arg(site)
+        .args(args)
+        .output()
+        .map_err(|e| msg(format!("git could not be started: {e}")))?;
+    let out = format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
     if o.status.success() {
         Ok(out.trim().to_string())
     } else {
-        Err(msg(format!("git {} failed: {}", args.join(" "), out.trim())))
+        Err(msg(format!(
+            "git {} failed: {}",
+            args.join(" "),
+            out.trim()
+        )))
     }
 }
 
 /// `git add -A`, commit, push in the site folder. `state/` (publisher bookkeeping) is kept out of the repository.
 pub fn git_publish(site: &Path, message: &str, log: &mut dyn FnMut(&str)) -> Result<String> {
-    git(site, &["rev-parse", "--is-inside-work-tree"]).map_err(|_| msg(format!("{} is not a git working tree: run `git init` / `git clone` there first", site.display())))?;
+    git(site, &["rev-parse", "--is-inside-work-tree"]).map_err(|_| {
+        msg(format!(
+            "{} is not a git working tree: run `git init` / `git clone` there first",
+            site.display()
+        ))
+    })?;
     let ignore = site.join(".gitignore");
     let cur = std::fs::read_to_string(&ignore).unwrap_or_default();
     if !cur.lines().any(|l| l.trim() == "state/") {
-        std::fs::write(&ignore, format!("{cur}{}state/\n", if cur.is_empty() || cur.ends_with('\n') { "" } else { "\n" })).map_err(|e| io_err(&ignore, e))?;
+        std::fs::write(
+            &ignore,
+            format!(
+                "{cur}{}state/\n",
+                if cur.is_empty() || cur.ends_with('\n') {
+                    ""
+                } else {
+                    "\n"
+                }
+            ),
+        )
+        .map_err(|e| io_err(&ignore, e))?;
     }
     git(site, &["add", "-A"])?;
     if git(site, &["status", "--porcelain"])?.is_empty() {
@@ -552,9 +836,23 @@ fn publish_full(p: &Project, list: &mut PatchList, name: &str, src: &Path) -> Re
         std::fs::create_dir_all(d).map_err(|e| io_err(d, e))?;
     }
     std::fs::copy(src, &dest).map_err(|e| io_err(src, e))?;
-    let size = std::fs::metadata(&dest).map_err(|e| io_err(&dest, e))?.len();
-    let latest = list.patches.iter().filter(|x| x.target == name).map(|x| x.id).max().unwrap_or(0);
-    let entry = FileEntry { path: name.to_string(), size, sha256: sha256_file(&dest)?, url: format!("files/{name}"), mirrors: vec![] };
+    let size = std::fs::metadata(&dest)
+        .map_err(|e| io_err(&dest, e))?
+        .len();
+    let latest = list
+        .patches
+        .iter()
+        .filter(|x| x.target == name)
+        .map(|x| x.id)
+        .max()
+        .unwrap_or(0);
+    let entry = FileEntry {
+        path: name.to_string(),
+        size,
+        sha256: sha256_file(&dest)?,
+        url: format!("files/{name}"),
+        mirrors: vec![],
+    };
     if let Some(t) = list.targets.get_mut(name) {
         t.full_id = latest;
         t.full = Some(entry);
@@ -574,7 +872,9 @@ pub struct SiteFile {
 pub fn site_files(p: &Project) -> Vec<SiteFile> {
     let mut out = Vec::new();
     fn walk(root: &Path, dir: &Path, p: &Project, out: &mut Vec<SiteFile>) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
         for e in rd.flatten() {
             let path = e.path();
             if path.is_dir() {
@@ -583,11 +883,19 @@ pub fn site_files(p: &Project) -> Vec<SiteFile> {
                 }
                 walk(root, &path, p, out);
             } else {
-                let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+                let rel = path
+                    .strip_prefix(root)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
                 if rel.ends_with(".tmp") {
                     continue;
                 }
-                out.push(SiteFile { size: e.metadata().map(|m| m.len()).unwrap_or(0), url: p.url_map.get(&rel).cloned().unwrap_or_default(), rel });
+                out.push(SiteFile {
+                    size: e.metadata().map(|m| m.len()).unwrap_or(0),
+                    url: p.url_map.get(&rel).cloned().unwrap_or_default(),
+                    rel,
+                });
             }
         }
     }
@@ -597,7 +905,10 @@ pub fn site_files(p: &Project) -> Vec<SiteFile> {
 }
 
 fn utc_now() -> String {
-    let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let s = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     let (days, rem) = (s / 86400, s % 86400);
     // civil-from-days (Howard Hinnant)
     let z = days as i64 + 719468;
@@ -610,5 +921,10 @@ fn utc_now() -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }

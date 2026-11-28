@@ -117,7 +117,11 @@ pub struct UploadCfg {
 
 impl UploadCfg {
     pub fn is_empty(&self) -> bool {
-        self.site.is_empty() && self.package.is_empty() && self.external.is_empty() && self.rclone.is_none() && self.gh.is_none()
+        self.site.is_empty()
+            && self.package.is_empty()
+            && self.external.is_empty()
+            && self.rclone.is_none()
+            && self.gh.is_none()
     }
 }
 
@@ -244,7 +248,17 @@ pub struct ScanItem {
     pub suggest: Suggest,
 }
 
-const IGNORE_DIRS: &[&str] = &["screenshot", "replay", "savedata", "_patch", "memo", "_tmpemblem", "emblem", "_backup", "backup"];
+const IGNORE_DIRS: &[&str] = &[
+    "screenshot",
+    "replay",
+    "savedata",
+    "_patch",
+    "memo",
+    "_tmpemblem",
+    "emblem",
+    "_backup",
+    "backup",
+];
 
 /// Lists the master client folder (top level and one folder deep for loose files) with a suggestion per file.
 /// Total size and number of files below a folder.
@@ -267,7 +281,12 @@ pub fn folder_files(dir: &Path) -> Vec<PathBuf> {
             let lower = e.file_name().to_string_lossy().to_ascii_lowercase();
             if p.is_dir() {
                 stack.push(p);
-            } else if ![".part", ".bak", ".log", ".tmp"].iter().any(|x| lower.ends_with(x)) && lower != ".ds_store" && lower != "thumbs.db" {
+            } else if ![".part", ".bak", ".log", ".tmp"]
+                .iter()
+                .any(|x| lower.ends_with(x))
+                && lower != ".ds_store"
+                && lower != "thumbs.db"
+            {
                 out.push(p);
             }
         }
@@ -284,9 +303,14 @@ pub fn scan_client(dir: &Path) -> Result<Vec<ScanItem>> {
             let p = ent.path();
             let name = ent.file_name().to_string_lossy().to_string();
             let lower = name.to_ascii_lowercase();
-            let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+            let rel = p
+                .strip_prefix(root)
+                .unwrap_or(&p)
+                .to_string_lossy()
+                .replace('\\', "/");
             if p.is_dir() {
-                if IGNORE_DIRS.iter().any(|d| lower.starts_with(d)) || lower == "data" && depth == 0 {
+                if IGNORE_DIRS.iter().any(|d| lower.starts_with(d)) || lower == "data" && depth == 0
+                {
                     continue;
                 }
                 if depth < 2 {
@@ -294,24 +318,41 @@ pub fn scan_client(dir: &Path) -> Result<Vec<ScanItem>> {
                 } else {
                     // deeper folders (skins, themes) are one entry: `folder/*` syncs every file in it
                     let (size, _) = folder_size(&p);
-                    out.push(ScanItem { path: format!("{rel}/*"), size, suggest: Suggest::Sync });
+                    out.push(ScanItem {
+                        path: format!("{rel}/*"),
+                        size,
+                        suggest: Suggest::Sync,
+                    });
                 }
                 continue;
             }
             let size = ent.metadata().map(|m| m.len()).unwrap_or(0);
             let ext = lower.rsplit('.').next().unwrap_or("");
-            let suggest = if lower.ends_with(".bak") || lower.ends_with(".log") || lower.ends_with(".tmp") || lower.contains("otp-new") || lower.ends_with(".part") {
+            let suggest = if lower.ends_with(".bak")
+                || lower.ends_with(".log")
+                || lower.ends_with(".tmp")
+                || lower.contains("otp-new")
+                || lower.ends_with(".part")
+            {
                 Suggest::Ignore
             } else if matches!(ext, "grf" | "gpf") && size > 64 << 20 {
                 Suggest::Thor
             } else {
                 Suggest::Sync
             };
-            out.push(ScanItem { path: rel, size, suggest });
+            out.push(ScanItem {
+                path: rel,
+                size,
+                suggest,
+            });
         }
         Ok(())
     }
     walk(dir, dir, 0, &mut out)?;
-    out.sort_by(|a, b| a.path.to_ascii_lowercase().cmp(&b.path.to_ascii_lowercase()));
+    out.sort_by(|a, b| {
+        a.path
+            .to_ascii_lowercase()
+            .cmp(&b.path.to_ascii_lowercase())
+    });
     Ok(out)
 }

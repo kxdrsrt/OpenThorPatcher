@@ -60,6 +60,19 @@ Variables: colours (`--bg --surface --text --muted --accent --accent-ink --ok --
 font), `--logo-w` / `--logo-h` (logo size), `--overhang` (how far the logo sticks out above the frame; the window is
 transparent there). The layout itself (`patcher.css`) only places things.
 
+## Desktop shortcut with your own icon
+
+*Settings → Desktop shortcut → Create shortcut* puts a shortcut of the patcher on the player's desktop (Windows). Its icon
+is `patcher-theme/shortcut.ico` from the client folder when the server ships one, the program's icon otherwise.
+
+**Patch Maker → News & changelog → Desktop shortcut → Make the shortcut icon from a logo…** turns a PNG, JPEG, BMP or ICO
+into that file (16, 24, 32, 48 px as plain bitmaps and 256 px as PNG, transparent areas stay transparent) inside the master
+client. Add it on the Files page like the rest of the theme, then publish.
+
+The icon file is read from the client folder on the player's own drive. A shortcut whose icon sits on a network share
+(for example a Parallels or SMB folder) often shows no icon, which is why the shortcut is created on the player's PC and
+not shipped as a `.lnk` file.
+
 ### Limits
 
 * Fonts and images must be files in the theme folder (the window does not load anything from the internet except the

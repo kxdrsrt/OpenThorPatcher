@@ -45,13 +45,17 @@ pub struct Restored {
 fn derive(password: &str, salt: &[u8]) -> Result<[u8; 32]> {
     let params = Params::new(64 * 1024, 3, 1, Some(32)).map_err(|e| msg(e.to_string()))?;
     let mut key = [0u8; 32];
-    Argon2::new(Algorithm::Argon2id, Version::V0x13, params).hash_password_into(password.as_bytes(), salt, &mut key).map_err(|e| msg(e.to_string()))?;
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into(password.as_bytes(), salt, &mut key)
+        .map_err(|e| msg(e.to_string()))?;
     Ok(key)
 }
 
 pub fn check_password(password: &str) -> Result<()> {
     if password.chars().count() < MIN_PASSWORD {
-        return Err(msg(format!("the password needs at least {MIN_PASSWORD} characters")));
+        return Err(msg(format!(
+            "the password needs at least {MIN_PASSWORD} characters"
+        )));
     }
     Ok(())
 }
@@ -63,7 +67,15 @@ pub fn seal(bundle: &Bundle, password: &str) -> Result<Vec<u8>> {
     rand_core::OsRng.fill_bytes(&mut nonce);
     let key = derive(password, &salt)?;
     let plain = serde_json::to_vec(bundle)?;
-    let ct = XChaCha20Poly1305::new((&key).into()).encrypt(XNonce::from_slice(&nonce), Payload { msg: &plain, aad: MAGIC }).map_err(|_| msg("encryption failed"))?;
+    let ct = XChaCha20Poly1305::new((&key).into())
+        .encrypt(
+            XNonce::from_slice(&nonce),
+            Payload {
+                msg: &plain,
+                aad: MAGIC,
+            },
+        )
+        .map_err(|_| msg("encryption failed"))?;
     let mut out = MAGIC.to_vec();
     out.extend_from_slice(&salt);
     out.extend_from_slice(&nonce);
@@ -78,7 +90,15 @@ pub fn open(bytes: &[u8], password: &str) -> Result<Bundle> {
     let (salt, rest) = bytes[MAGIC.len()..].split_at(16);
     let (nonce, ct) = rest.split_at(24);
     let key = derive(password, salt)?;
-    let plain = XChaCha20Poly1305::new((&key).into()).decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad: MAGIC }).map_err(|_| msg("wrong password or damaged file"))?;
+    let plain = XChaCha20Poly1305::new((&key).into())
+        .decrypt(
+            XNonce::from_slice(nonce),
+            Payload {
+                msg: ct,
+                aad: MAGIC,
+            },
+        )
+        .map_err(|_| msg("wrong password or damaged file"))?;
     serde_json::from_slice(&plain).map_err(|_| msg("the backup content is not readable"))
 }
 
@@ -87,27 +107,52 @@ fn read(path: &Path) -> Result<Vec<u8>> {
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// The signing key of the project, its public key next to it (when present), and `extra` files (e.g. an SFTP key).
 pub fn collect(project_path: &Path, extra: &[PathBuf]) -> Result<Bundle> {
     let p = Project::load(project_path)?;
-    let seed = p.signing_seed.clone().ok_or_else(|| msg("this project has no signing key yet (Create key pair first)"))?;
-    let mut files = vec![KeyFile { role: "signing_seed".into(), name: file_name(&seed), data: hex::encode(read(&seed)?) }];
+    let seed = p
+        .signing_seed
+        .clone()
+        .ok_or_else(|| msg("this project has no signing key yet (Create key pair first)"))?;
+    let mut files = vec![KeyFile {
+        role: "signing_seed".into(),
+        name: file_name(&seed),
+        data: hex::encode(read(&seed)?),
+    }];
     let pubf = seed.parent().unwrap_or(Path::new(".")).join("patcher.pub");
     if pubf.is_file() {
-        files.push(KeyFile { role: "patcher_pub".into(), name: "patcher.pub".into(), data: hex::encode(read(&pubf)?) });
+        files.push(KeyFile {
+            role: "patcher_pub".into(),
+            name: "patcher.pub".into(),
+            data: hex::encode(read(&pubf)?),
+        });
     }
     for path in extra {
         let name = file_name(path);
         if name.is_empty() {
             return Err(msg("extra file without a name"));
         }
-        files.push(KeyFile { role: format!("extra:{name}"), name, data: hex::encode(read(path)?) });
+        files.push(KeyFile {
+            role: format!("extra:{name}"),
+            name,
+            data: hex::encode(read(path)?),
+        });
     }
-    let created = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    Ok(Bundle { product: "OpenThor Patcher".into(), server: p.server.clone(), created, files })
+    let created = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    Ok(Bundle {
+        product: "OpenThor Patcher".into(),
+        server: p.server.clone(),
+        created,
+        files,
+    })
 }
 
 pub fn backup(project_path: &Path, extra: &[PathBuf], out: &Path, password: &str) -> Result<usize> {
@@ -136,7 +181,12 @@ fn write_secret(dest: &Path, data: &[u8]) -> Result<()> {
 
 /// Puts the files back. The signing key goes where the project points at; a project without a key gets
 /// `<project folder>/keys/signing.seed` and the project file is updated. Existing different files are kept unless `force`.
-pub fn restore(bundle: &Bundle, project_path: &Path, extra_dir: Option<&Path>, force: bool) -> Result<Vec<Restored>> {
+pub fn restore(
+    bundle: &Bundle,
+    project_path: &Path,
+    extra_dir: Option<&Path>,
+    force: bool,
+) -> Result<Vec<Restored>> {
     let mut p = Project::load(project_path)?;
     let base = project_path.parent().unwrap_or(Path::new("."));
     let (seed, new_seed) = match &p.signing_seed {
@@ -151,8 +201,17 @@ pub fn restore(bundle: &Bundle, project_path: &Path, extra_dir: Option<&Path>, f
             "signing_seed" => seed.clone(),
             "patcher_pub" => seed.parent().unwrap_or(Path::new(".")).join("patcher.pub"),
             r if r.starts_with("extra:") => {
-                let dir = extra_dir.ok_or_else(|| msg(format!("the backup holds {} (an extra file): say where it goes", f.name)))?;
-                dir.join(Path::new(&f.name).file_name().ok_or_else(|| msg("bad file name in the backup"))?)
+                let dir = extra_dir.ok_or_else(|| {
+                    msg(format!(
+                        "the backup holds {} (an extra file): say where it goes",
+                        f.name
+                    ))
+                })?;
+                dir.join(
+                    Path::new(&f.name)
+                        .file_name()
+                        .ok_or_else(|| msg("bad file name in the backup"))?,
+                )
             }
             other => return Err(msg(format!("unknown entry {other} in the backup"))),
         };
@@ -172,7 +231,10 @@ pub fn restore(bundle: &Bundle, project_path: &Path, extra_dir: Option<&Path>, f
                 "written"
             }
         };
-        out.push(Restored { path: dest.display().to_string(), action: action.into() });
+        out.push(Restored {
+            path: dest.display().to_string(),
+            action: action.into(),
+        });
     }
     Ok(out)
 }
@@ -200,11 +262,23 @@ mod tests {
         let extra = a.join("sftp_key");
         std::fs::write(&extra, "extra secret\n").unwrap();
         let out = a.join("k.otpkeys");
-        assert_eq!(backup(&prof, std::slice::from_ref(&extra), &out, "correct horse").unwrap(), 3);
+        assert_eq!(
+            backup(&prof, std::slice::from_ref(&extra), &out, "correct horse").unwrap(),
+            3
+        );
         let raw = std::fs::read(&out).unwrap();
-        assert!(!String::from_utf8_lossy(&raw).contains("extra secret"), "the file must be encrypted");
-        assert!(open(&raw, "wrong password").unwrap_err().to_string().contains("wrong password"));
-        assert!(open(b"hello", "correct horse").unwrap_err().to_string().contains("not an OpenThor key backup"));
+        assert!(
+            !String::from_utf8_lossy(&raw).contains("extra secret"),
+            "the file must be encrypted"
+        );
+        assert!(open(&raw, "wrong password")
+            .unwrap_err()
+            .to_string()
+            .contains("wrong password"));
+        assert!(open(b"hello", "correct horse")
+            .unwrap_err()
+            .to_string()
+            .contains("not an OpenThor key backup"));
         let mut damaged = raw.clone();
         *damaged.last_mut().unwrap() ^= 1;
         assert!(open(&damaged, "correct horse").is_err());
@@ -214,15 +288,32 @@ mod tests {
         let b = root.join("b");
         std::fs::create_dir_all(&b).unwrap();
         let prof_b = b.join("otp-project.json");
-        Project::new("Test", b.join("client"), b.join("site")).save(&prof_b).unwrap();
+        Project::new("Test", b.join("client"), b.join("site"))
+            .save(&prof_b)
+            .unwrap();
         let bundle = open(&raw, "correct horse").unwrap();
-        assert!(restore(&bundle, &prof_b, None, false).is_err(), "an extra file needs a folder");
-        assert!(!b.join("keys").exists() && Project::load(&prof_b).unwrap().signing_seed.is_none(), "a restore that fails writes nothing");
+        assert!(
+            restore(&bundle, &prof_b, None, false).is_err(),
+            "an extra file needs a folder"
+        );
+        assert!(
+            !b.join("keys").exists() && Project::load(&prof_b).unwrap().signing_seed.is_none(),
+            "a restore that fails writes nothing"
+        );
         let done = restore(&bundle, &prof_b, Some(&b), false).unwrap();
         assert!(done.iter().all(|r| r.action == "written"));
-        assert_eq!(std::fs::read(a.join("keys/signing.seed")).unwrap(), std::fs::read(b.join("keys/signing.seed")).unwrap());
-        assert_eq!(std::fs::read(a.join("keys/patcher.pub")).unwrap(), std::fs::read(b.join("keys/patcher.pub")).unwrap());
-        assert!(Project::load(&prof_b).unwrap().signing_seed.is_some(), "the project now points at the restored key");
+        assert_eq!(
+            std::fs::read(a.join("keys/signing.seed")).unwrap(),
+            std::fs::read(b.join("keys/signing.seed")).unwrap()
+        );
+        assert_eq!(
+            std::fs::read(a.join("keys/patcher.pub")).unwrap(),
+            std::fs::read(b.join("keys/patcher.pub")).unwrap()
+        );
+        assert!(
+            Project::load(&prof_b).unwrap().signing_seed.is_some(),
+            "the project now points at the restored key"
+        );
         // the restored key signs what the original public key verifies
         let sig = crate::sign::sign(&b.join("keys/signing.seed"), b"list").unwrap();
         crate::sign::verify(&a.join("keys/patcher.pub"), b"list", &sig).unwrap();
@@ -230,9 +321,18 @@ mod tests {
         // a different key is kept unless forced
         std::fs::write(b.join("keys/signing.seed"), "other\n").unwrap();
         let done = restore(&bundle, &prof_b, Some(&b), false).unwrap();
-        assert_eq!(done.iter().find(|r| r.path.ends_with("signing.seed")).unwrap().action, "kept");
+        assert_eq!(
+            done.iter()
+                .find(|r| r.path.ends_with("signing.seed"))
+                .unwrap()
+                .action,
+            "kept"
+        );
         restore(&bundle, &prof_b, Some(&b), true).unwrap();
-        assert_eq!(std::fs::read(a.join("keys/signing.seed")).unwrap(), std::fs::read(b.join("keys/signing.seed")).unwrap());
+        assert_eq!(
+            std::fs::read(a.join("keys/signing.seed")).unwrap(),
+            std::fs::read(b.join("keys/signing.seed")).unwrap()
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

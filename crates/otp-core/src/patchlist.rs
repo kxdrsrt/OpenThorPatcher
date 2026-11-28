@@ -236,7 +236,10 @@ impl PatchList {
     pub fn parse(bytes: &[u8]) -> crate::Result<Self> {
         let p: PatchList = serde_json::from_slice(bytes)?;
         if p.schema != SCHEMA {
-            return Err(crate::msg(format!("patch list schema {} is not supported (this patcher knows {})", p.schema, SCHEMA)));
+            return Err(crate::msg(format!(
+                "patch list schema {} is not supported (this patcher knows {})",
+                p.schema, SCHEMA
+            )));
         }
         Ok(p)
     }
@@ -266,7 +269,13 @@ mod tests {
     #[test]
     fn plist_txt_is_read() {
         let v = parse_plist_txt("//1 2007-11-13data.thor\n1 data.thor\n  2   second patch.thor \n");
-        assert_eq!(v, vec![(1, "data.thor".to_string()), (2, "second patch.thor".to_string())]);
+        assert_eq!(
+            v,
+            vec![
+                (1, "data.thor".to_string()),
+                (2, "second patch.thor".to_string())
+            ]
+        );
     }
 
     #[test]

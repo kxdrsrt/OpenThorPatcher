@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use otp_core::launch;
 use otp_core::patchlist::{ChangeEntry, ClientCfg, LinkItem, NewsItem, PatchList, ServerEntry};
+use otp_core::shortcut;
 use otp_core::sync::{self, Config, Event, Summary};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
@@ -92,7 +93,10 @@ struct App {
 }
 
 fn exe_dir() -> PathBuf {
-    std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_else(|| PathBuf::from("."))
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn config_path() -> PathBuf {
@@ -108,7 +112,12 @@ fn config_path() -> PathBuf {
 
 fn load_cfg() -> Res<Cfg> {
     let p = config_path();
-    let b = std::fs::read(&p).map_err(|_| format!("patcher.json not found next to the program ({})", p.display()))?;
+    let b = std::fs::read(&p).map_err(|_| {
+        format!(
+            "patcher.json not found next to the program ({})",
+            p.display()
+        )
+    })?;
     let c: Cfg = serde_json::from_slice(&b).map_err(|e| format!("patcher.json is invalid: {e}"))?;
     if c.patch_url.is_empty() && c.list_url.is_none() {
         return Err("patcher.json has no patch_url".into());
@@ -117,11 +126,17 @@ fn load_cfg() -> Res<Cfg> {
 }
 
 fn settings_path(app: &tauri::AppHandle) -> PathBuf {
-    app.path().app_data_dir().unwrap_or_else(|_| exe_dir()).join("settings.json")
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| exe_dir())
+        .join("settings.json")
 }
 
 fn load_settings(app: &tauri::AppHandle) -> Settings {
-    std::fs::read(settings_path(app)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(settings_path(app))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 
 fn save_settings(app: &tauri::AppHandle, s: &Settings) -> Res<()> {
@@ -133,7 +148,10 @@ fn save_settings(app: &tauri::AppHandle, s: &Settings) -> Res<()> {
 }
 
 fn client_dir(app: &tauri::AppHandle) -> PathBuf {
-    load_settings(app).client_dir.map(PathBuf::from).unwrap_or_else(exe_dir)
+    load_settings(app)
+        .client_dir
+        .map(PathBuf::from)
+        .unwrap_or_else(exe_dir)
 }
 
 fn core_config(app: &tauri::AppHandle, cfg: &Cfg, st: &App) -> Config {
@@ -146,11 +164,18 @@ fn core_config(app: &tauri::AppHandle, cfg: &Cfg, st: &App) -> Config {
         c.legacy_default_grf = g.clone();
     }
     c.cancel = Some(st.cancel.clone());
-    c.headers = cfg.headers.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    c.headers = cfg
+        .headers
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
     c.header_hosts = cfg.header_hosts.clone();
     c.fallback_urls = cfg.fallback_urls.clone();
     c.proxy = cfg.proxy.clone();
-    c.parallel = s.parallel.or(cfg.parallel).unwrap_or(sync::DEFAULT_PARALLEL);
+    c.parallel = s
+        .parallel
+        .or(cfg.parallel)
+        .unwrap_or(sync::DEFAULT_PARALLEL);
     c.max_kbps = s.max_kbps.or(cfg.max_kbps).unwrap_or(0);
     c
 }
@@ -199,19 +224,57 @@ fn init(app: tauri::AppHandle) -> Init {
         otp_core::selfupdate::cleanup(&exe);
     }
     let cfg = load_cfg();
-    let parallel = s.parallel.or(cfg.as_ref().ok().and_then(|c| c.parallel)).unwrap_or(sync::DEFAULT_PARALLEL);
-    let max_kbps = s.max_kbps.or(cfg.as_ref().ok().and_then(|c| c.max_kbps)).unwrap_or(0);
+    let parallel = s
+        .parallel
+        .or(cfg.as_ref().ok().and_then(|c| c.parallel))
+        .unwrap_or(sync::DEFAULT_PARALLEL);
+    let max_kbps = s
+        .max_kbps
+        .or(cfg.as_ref().ok().and_then(|c| c.max_kbps))
+        .unwrap_or(0);
     let dir = client_dir(&app).display().to_string();
-    let language = s.language.clone().filter(|l| !l.is_empty()).unwrap_or_else(|| "auto".into());
+    let language = s
+        .language
+        .clone()
+        .filter(|l| !l.is_empty())
+        .unwrap_or_else(|| "auto".into());
     match cfg {
-        Ok(c) => Init { name: c.name, client_dir: dir, auto_update: s.auto_update.unwrap_or(true), keep_backup: s.keep_backup.unwrap_or(false), parallel, max_kbps, error: None, version, language },
-        Err(e) => Init { name: "OpenThor Patcher".into(), client_dir: dir, auto_update: true, keep_backup: false, parallel, max_kbps, error: Some(e), version, language },
+        Ok(c) => Init {
+            name: c.name,
+            client_dir: dir,
+            auto_update: s.auto_update.unwrap_or(true),
+            keep_backup: s.keep_backup.unwrap_or(false),
+            parallel,
+            max_kbps,
+            error: None,
+            version,
+            language,
+        },
+        Err(e) => Init {
+            name: "OpenThor Patcher".into(),
+            client_dir: dir,
+            auto_update: true,
+            keep_backup: false,
+            parallel,
+            max_kbps,
+            error: Some(e),
+            version,
+            language,
+        },
     }
 }
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-fn set_settings(app: tauri::AppHandle, client_dir: Option<String>, auto_update: bool, keep_backup: bool, parallel: Option<usize>, max_kbps: Option<u64>, language: Option<String>) -> Res<()> {
+fn set_settings(
+    app: tauri::AppHandle,
+    client_dir: Option<String>,
+    auto_update: bool,
+    keep_backup: bool,
+    parallel: Option<usize>,
+    max_kbps: Option<u64>,
+    language: Option<String>,
+) -> Res<()> {
     let mut s = load_settings(&app);
     if let Some(d) = client_dir {
         if !Path::new(&d).is_dir() {
@@ -274,14 +337,21 @@ fn updated_to() -> Option<String> {
 
 fn arg_value(name: &str) -> Option<String> {
     let a: Vec<String> = std::env::args().collect();
-    a.iter().position(|x| x == name).and_then(|i| a.get(i + 1).cloned())
+    a.iter()
+        .position(|x| x == name)
+        .and_then(|i| a.get(i + 1).cloned())
 }
 
 /// The program that a self-update just installed reports an older version than announced (a wrong build or version on the
 /// server): updating again would download the same file forever.
 fn update_loop(list: Option<&PatchList>) -> bool {
-    let Some(want) = updated_to() else { return false };
-    otp_core::selfupdate::newer(&want, env!("CARGO_PKG_VERSION")) && list.and_then(|l| l.patcher.as_ref()).is_some_and(|r| !otp_core::selfupdate::newer(&r.version, &want))
+    let Some(want) = updated_to() else {
+        return false;
+    };
+    otp_core::selfupdate::newer(&want, env!("CARGO_PKG_VERSION"))
+        && list
+            .and_then(|l| l.patcher.as_ref())
+            .is_some_and(|r| !otp_core::selfupdate::newer(&r.version, &want))
 }
 
 #[derive(Serialize)]
@@ -366,7 +436,14 @@ struct ServerState {
 #[tauri::command]
 async fn server_status(st: State<'_, Arc<App>>) -> Res<Vec<ServerState>> {
     let cfg = load_cfg()?;
-    let list: Vec<ServerEntry> = st.last.lock().map_err(err)?.as_ref().map(|l| l.servers.clone()).filter(|s| !s.is_empty()).unwrap_or(cfg.servers);
+    let list: Vec<ServerEntry> = st
+        .last
+        .lock()
+        .map_err(err)?
+        .as_ref()
+        .map(|l| l.servers.clone())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg.servers);
     tauri::async_runtime::spawn_blocking(move || {
         let handles: Vec<_> = list
             .into_iter()
@@ -378,8 +455,18 @@ async fn server_status(st: State<'_, Arc<App>>) -> Res<Vec<ServerState>> {
                         .to_socket_addrs()
                         .ok()
                         .and_then(|mut a| a.next())
-                        .is_some_and(|addr| std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(2500)).is_ok());
-                    ServerState { name: s.name, ok, ms: t.elapsed().as_millis() as u64 }
+                        .is_some_and(|addr| {
+                            std::net::TcpStream::connect_timeout(
+                                &addr,
+                                std::time::Duration::from_millis(2500),
+                            )
+                            .is_ok()
+                        });
+                    ServerState {
+                        name: s.name,
+                        ok,
+                        ms: t.elapsed().as_millis() as u64,
+                    }
                 })
             })
             .collect();
@@ -427,7 +514,8 @@ async fn patch(app: tauri::AppHandle, st: State<'_, Arc<App>>, force: bool) -> R
                 Event::Applied { target, id } => Progress::Applied { target, id },
                 Event::Removed(path) => Progress::Removed { path },
                 Event::Total { done, total } => {
-                    if done < total && last_total.elapsed() < std::time::Duration::from_millis(100) {
+                    if done < total && last_total.elapsed() < std::time::Duration::from_millis(100)
+                    {
                         return;
                     }
                     last_total = std::time::Instant::now();
@@ -458,12 +546,26 @@ fn set_pack(app: tauri::AppHandle, st: State<'_, Arc<App>>, id: String, on: bool
 
 fn game(st: &App, _setup: bool) -> Res<(ClientCfg, bool)> {
     let l = st.last.lock().map_err(err)?;
-    if let Some(g) = l.as_ref().and_then(|l| l.client.clone()).filter(|g| !g.exe.is_empty()) {
+    if let Some(g) = l
+        .as_ref()
+        .and_then(|l| l.client.clone())
+        .filter(|g| !g.exe.is_empty())
+    {
         return Ok((g, false));
     }
     let c = load_cfg()?;
-    let exe = c.game_exe.ok_or("the server did not say which program to start")?;
-    Ok((ClientCfg { exe, args: c.game_args.unwrap_or_default(), setup_exe: c.setup_exe.unwrap_or_default(), max_instances: c.max_instances.unwrap_or(0) }, false))
+    let exe = c
+        .game_exe
+        .ok_or("the server did not say which program to start")?;
+    Ok((
+        ClientCfg {
+            exe,
+            args: c.game_args.unwrap_or_default(),
+            setup_exe: c.setup_exe.unwrap_or_default(),
+            max_instances: c.max_instances.unwrap_or(0),
+        },
+        false,
+    ))
 }
 
 #[tauri::command]
@@ -481,10 +583,27 @@ fn setup(app: tauri::AppHandle, st: State<'_, Arc<App>>) -> Res<()> {
     launch::start(&client_dir(&app), &g.setup_exe, "").map_err(err)
 }
 
+/// Puts a shortcut of the patcher on the desktop (Windows). The icon is the server's own `patcher-theme/shortcut.ico`
+/// from the client folder, if there is one; the program's icon otherwise.
+#[tauri::command]
+fn create_shortcut(app: tauri::AppHandle) -> Res<String> {
+    let exe = std::env::current_exe().map_err(err)?;
+    let dir = client_dir(&app);
+    let name = load_cfg()
+        .map(|c| c.name)
+        .unwrap_or_else(|_| "OpenThor Patcher".into());
+    let icon = shortcut::icon_path(&dir).unwrap_or_else(|| exe.clone());
+    shortcut::create_desktop_shortcut(&name, &exe, &dir, Some(&icon))
+        .map(|p| p.display().to_string())
+}
+
 /// Opens a web link in the player's browser. Only http(s); no shell is involved, so the link cannot run anything.
 #[tauri::command]
 fn open_url(url: String) -> Res<()> {
-    if !(url.starts_with("https://") || url.starts_with("http://")) || url.chars().any(|c| c.is_control() || c == ' ') || url.len() > 2000 {
+    if !(url.starts_with("https://") || url.starts_with("http://"))
+        || url.chars().any(|c| c.is_control() || c == ' ')
+        || url.len() > 2000
+    {
         return Err("only http(s) links can be opened".into());
     }
     #[cfg(target_os = "macos")]
@@ -542,11 +661,21 @@ fn data_uri(p: &Path) -> Option<String> {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len() * 4 / 3 + 8);
     for c in bytes.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
         out.push(T[(n >> 18) as usize & 63]);
         out.push(T[(n >> 12) as usize & 63]);
-        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] } else { b'=' });
-        out.push(if c.len() > 2 { T[n as usize & 63] } else { b'=' });
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63]
+        } else {
+            b'='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63]
+        } else {
+            b'='
+        });
     }
     let mut s = format!("data:{mime};base64,").into_bytes();
     s.write_all(&out).ok()?;
@@ -580,9 +709,19 @@ fn get_theme(app: tauri::AppHandle) -> Option<Theme> {
     let dir = client_dir(&app).join("patcher-theme");
     let j: ThemeJson = serde_json::from_slice(&std::fs::read(dir.join("theme.json")).ok()?).ok()?;
     let css_file = j.css.unwrap_or_else(|| "theme.css".into());
-    let css = std::fs::read_to_string(dir.join(otp_core::safe_rel(&css_file).ok()?)).unwrap_or_default();
-    let logo = j.logo.and_then(|l| otp_core::safe_rel(&l).ok()).and_then(|l| data_uri(&dir.join(l)));
-    Some(Theme { name: j.name, author: j.author, css: inline_urls(&css, &dir), vars: j.vars, logo })
+    let css =
+        std::fs::read_to_string(dir.join(otp_core::safe_rel(&css_file).ok()?)).unwrap_or_default();
+    let logo = j
+        .logo
+        .and_then(|l| otp_core::safe_rel(&l).ok())
+        .and_then(|l| data_uri(&dir.join(l)));
+    Some(Theme {
+        name: j.name,
+        author: j.author,
+        css: inline_urls(&css, &dir),
+        vars: j.vars,
+        logo,
+    })
 }
 
 /// Extra languages of the window: `patcher-theme/locales/<lang>.json` in the client folder (`{"play": "Jouer", ...}`, the
@@ -594,7 +733,12 @@ fn get_locales(app: tauri::AppHandle) -> std::collections::BTreeMap<String, serd
     let dir = client_dir(&app).join("patcher-theme").join("locales");
     for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
         let p = e.path();
-        let (Some(stem), Some("json")) = (p.file_stem().and_then(|s| s.to_str()), p.extension().and_then(|s| s.to_str())) else { continue };
+        let (Some(stem), Some("json")) = (
+            p.file_stem().and_then(|s| s.to_str()),
+            p.extension().and_then(|s| s.to_str()),
+        ) else {
+            continue;
+        };
         let lang = stem.to_ascii_lowercase();
         if lang.len() > 16 || !lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
             continue;
@@ -603,7 +747,9 @@ fn get_locales(app: tauri::AppHandle) -> std::collections::BTreeMap<String, serd
         if b.len() > 1 << 20 {
             continue;
         }
-        if let Ok(v @ serde_json::Value::Object(_)) = serde_json::from_slice::<serde_json::Value>(&b) {
+        if let Ok(v @ serde_json::Value::Object(_)) =
+            serde_json::from_slice::<serde_json::Value>(&b)
+        {
             out.insert(lang, v);
         }
     }
@@ -626,7 +772,12 @@ async fn update_patcher(app: tauri::AppHandle, st: State<'_, Arc<App>>) -> Res<S
     let res = tauri::async_runtime::spawn_blocking(move || -> Res<String> {
         let c = core_config(&app2, &cfg, &st2);
         let list = sync::fetch_list(&c).map_err(err)?;
-        let (v, f) = otp_core::selfupdate::available(&list, env!("CARGO_PKG_VERSION"), otp_core::selfupdate::platform()).ok_or("no newer patcher")?;
+        let (v, f) = otp_core::selfupdate::available(
+            &list,
+            env!("CARGO_PKG_VERSION"),
+            otp_core::selfupdate::platform(),
+        )
+        .ok_or("no newer patcher")?;
         let (v, f) = (v.to_string(), f.clone());
         let exe = std::env::current_exe().map_err(err)?;
         let a = app2.clone();
@@ -636,7 +787,14 @@ async fn update_patcher(app: tauri::AppHandle, st: State<'_, Arc<App>>) -> Res<S
             }
         })
         .map_err(err)?;
-        std::process::Command::new(&exe).arg("--updated-to").arg(&v).arg("--after-pid").arg(std::process::id().to_string()).current_dir(exe_dir()).spawn().map_err(err)?;
+        std::process::Command::new(&exe)
+            .arg("--updated-to")
+            .arg(&v)
+            .arg("--after-pid")
+            .arg(std::process::id().to_string())
+            .current_dir(exe_dir())
+            .spawn()
+            .map_err(err)?;
         Ok(v)
     })
     .await
@@ -650,7 +808,10 @@ async fn update_patcher(app: tauri::AppHandle, st: State<'_, Arc<App>>) -> Res<S
 /// The realm states from the web panel (`status_url` of the list, MidgardCP `/api/v1/status`); `status_realm` is one id,
 /// a comma-separated list, or empty for every realm.
 #[tauri::command]
-async fn panel_status(app: tauri::AppHandle, st: State<'_, Arc<App>>) -> Res<Vec<otp_core::midgard::RealmState>> {
+async fn panel_status(
+    app: tauri::AppHandle,
+    st: State<'_, Arc<App>>,
+) -> Res<Vec<otp_core::midgard::RealmState>> {
     let (url, realm) = match st.last.lock().map_err(err)?.as_ref() {
         Some(l) if !l.status_url.is_empty() => (l.status_url.clone(), l.status_realm.clone()),
         _ => return Ok(Vec::new()),
@@ -682,13 +843,35 @@ pub fn run() {
     if let Some(pid) = arg_value("--after-pid").and_then(|p| p.parse::<u32>().ok()) {
         otp_core::launch::wait_pid_gone(pid, std::time::Duration::from_secs(15));
     }
-    let state = Arc::new(App { cancel: Arc::new(AtomicBool::new(false)), last: Mutex::new(None), busy: AtomicBool::new(false) });
+    let state = Arc::new(App {
+        cancel: Arc::new(AtomicBool::new(false)),
+        last: Mutex::new(None),
+        busy: AtomicBool::new(false),
+    });
     tauri::Builder::default()
         // must be the first plugin: only one patcher runs at a time, a second start shows the running window
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_running(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_running(app)
+        }))
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
-        .invoke_handler(tauri::generate_handler![init, set_settings, check, patch, cancel, set_pack, play, setup, get_theme, open_url, server_status, update_patcher, panel_status, get_locales])
+        .invoke_handler(tauri::generate_handler![
+            init,
+            set_settings,
+            check,
+            patch,
+            cancel,
+            set_pack,
+            play,
+            setup,
+            create_shortcut,
+            get_theme,
+            open_url,
+            server_status,
+            update_patcher,
+            panel_status,
+            get_locales
+        ])
         .run(tauri::generate_context!())
         .expect("error while running OpenThor Patcher");
 }

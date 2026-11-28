@@ -100,23 +100,36 @@ pub fn apply_thor(grf: &Path, thor: &Path, key: &GrfKey, backup: bool) -> Result
     Ok(ApplyReport {
         files_in_patch: s.files,
         removals: s.removals,
-        target: grf.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+        target: grf
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default(),
     })
 }
 
 /// The merged GRF must parse, its file table must be sound, and every file of the patch must read back identical.
 fn check_result(merged_path: &Path, patch: &Archive, key: &GrfKey) -> Result<()> {
     let merged = open(merged_path, key)?;
-    let v = verify(&merged, VerifyOptions { decode: false }, &Control::default())?;
+    let v = verify(
+        &merged,
+        VerifyOptions { decode: false },
+        &Control::default(),
+    )?;
     if v.exit_code() != 0 {
-        return Err(msg(format!("the merged GRF failed verification ({} problems), nothing was changed", v.issues.len())));
+        return Err(msg(format!(
+            "the merged GRF failed verification ({} problems), nothing was changed",
+            v.issues.len()
+        )));
     }
     let index = merged.index_by_key();
     for (i, e) in patch.entries().iter().enumerate() {
         let key_name = e.name.key();
         if e.is_removal() {
             if index.get(&key_name).is_some_and(|v| !v.is_empty()) {
-                return Err(msg(format!("{} should have been removed", e.name.display(NameMode::Cp949))));
+                return Err(msg(format!(
+                    "{} should have been removed",
+                    e.name.display(NameMode::Cp949)
+                )));
             }
             continue;
         }
@@ -125,10 +138,16 @@ fn check_result(merged_path: &Path, patch: &Archive, key: &GrfKey) -> Result<()>
         }
         let want = patch.read(i)?.data;
         let Some(&at) = index.get(&key_name).and_then(|v| v.last()) else {
-            return Err(msg(format!("{} is missing in the merged GRF", e.name.display(NameMode::Cp949))));
+            return Err(msg(format!(
+                "{} is missing in the merged GRF",
+                e.name.display(NameMode::Cp949)
+            )));
         };
         if merged.read(at)?.data != want {
-            return Err(msg(format!("{} differs after the merge, nothing was changed", e.name.display(NameMode::Cp949))));
+            return Err(msg(format!(
+                "{} differs after the merge, nothing was changed",
+                e.name.display(NameMode::Cp949)
+            )));
         }
     }
     Ok(())
@@ -137,7 +156,10 @@ fn check_result(merged_path: &Path, patch: &Archive, key: &GrfKey) -> Result<()>
 /// A Thor patch that is not meant for a GRF: its files go to the client folder, delete directives remove files.
 pub fn apply_loose(client_dir: &Path, thor: &Path) -> Result<ApplyReport> {
     let patch = Archive::open(thor)?;
-    let mut rep = ApplyReport { target: "(folder)".into(), ..Default::default() };
+    let mut rep = ApplyReport {
+        target: "(folder)".into(),
+        ..Default::default()
+    };
     for (i, e) in patch.entries().iter().enumerate() {
         let rel = safe_rel(&e.name.display(NameMode::Cp949))?;
         let dest = client_dir.join(&rel);
@@ -167,15 +189,27 @@ pub fn apply_loose(client_dir: &Path, thor: &Path) -> Result<ApplyReport> {
 
 /// Picks the right way from the patch's own header (what Thor Patcher servers rely on): merge into the GRF the patch
 /// names (`default_grf` if it names none) or extract into the client folder.
-pub fn apply_auto(client_dir: &Path, default_grf: &str, thor: &Path, key_for: &dyn Fn(&str) -> Result<GrfKey>, backup: bool) -> Result<ApplyReport> {
+pub fn apply_auto(
+    client_dir: &Path,
+    default_grf: &str,
+    thor: &Path,
+    key_for: &dyn Fn(&str) -> Result<GrfKey>,
+    backup: bool,
+) -> Result<ApplyReport> {
     let info = thor_info(thor)?;
     if !info.merge_into_grf {
         return apply_loose(client_dir, thor);
     }
-    let name = if info.target_grf.is_empty() { default_grf.to_string() } else { info.target_grf };
+    let name = if info.target_grf.is_empty() {
+        default_grf.to_string()
+    } else {
+        info.target_grf
+    };
     let grf = client_dir.join(safe_rel(&name)?);
     if !grf.is_file() {
-        return Err(msg(format!("the patch targets {name}, which is not in the client folder")));
+        return Err(msg(format!(
+            "the patch targets {name}, which is not in the client folder"
+        )));
     }
     apply_thor(&grf, thor, &key_for(&name)?, backup)
 }

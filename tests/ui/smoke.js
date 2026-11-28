@@ -179,6 +179,8 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   ok(d.getElementById("about").hasAttribute("open") && d.getElementById("about-title").textContent === "Über OpenThor Patcher" && /^v\d/.test(d.getElementById("about-ver").textContent), "patcher: the info button opens About (German, with the version)");
   ok([...d.querySelectorAll("#about a")].map((a) => a.getAttribute("href")).join(",") === "https://github.com/kxdrsrt,https://github.com/kxdrsrt/OpenThorPatcher" && d.querySelector("footer a.by").textContent === "Chuu", "patcher: credit and repository links");
   d.getElementById("btn-settings").click(); await sleep(20);
+  ok(d.getElementById("s-shortcut").textContent.includes("Verknüpfung erstellen") && d.querySelector("[data-i18n='set.shortcut']").textContent === "Desktop-Verknüpfung", "patcher: settings offer the desktop shortcut (German)");
+  ok(w.eval('I18N.err("desktop shortcuts are only created on Windows")') === "Desktop-Verknüpfungen gibt es nur unter Windows.", "patcher: the shortcut error is translated");
   const sel = d.getElementById("s-lang");
   ok([...sel.options].map((o) => o.value).join(",") === "auto,de,en", "patcher: language list (auto, Deutsch, English)");
   sel.value = "en"; sel.dispatchEvent(new w.Event("change")); await sleep(20);

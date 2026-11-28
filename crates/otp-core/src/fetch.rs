@@ -40,7 +40,11 @@ fn throttle(n: usize) {
         let (last, tokens) = g.unwrap_or((now, rate));
         let tokens = (tokens + now.duration_since(last).as_secs_f64() * rate).min(rate) - n as f64;
         *g = Some((now, tokens));
-        if tokens < 0.0 { -tokens / rate } else { 0.0 }
+        if tokens < 0.0 {
+            -tokens / rate
+        } else {
+            0.0
+        }
     };
     if wait > 0.0 {
         std::thread::sleep(std::time::Duration::from_secs_f64(wait.min(5.0)));
@@ -63,7 +67,19 @@ pub fn set_auth(a: Auth) {
 }
 
 pub fn host_of(url: &str) -> String {
-    url.split("://").nth(1).unwrap_or("").split(['/', '?', '#']).next().unwrap_or("").rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("").to_ascii_lowercase()
+    url.split("://")
+        .nth(1)
+        .unwrap_or("")
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .rsplit('@')
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
 }
 
 fn auth_for(url: &str) -> Vec<(String, String)> {
@@ -104,11 +120,20 @@ fn client() -> Result<reqwest::blocking::Client> {
 const STALL: std::time::Duration = std::time::Duration::from_secs(45);
 
 /// GET with the configured headers for the host, following up to 6 redirects (headers only for hosts that are listed).
-fn send(url: &str, range_from: Option<u64>, timeout: Option<std::time::Duration>) -> Result<reqwest::blocking::Response> {
+fn send(
+    url: &str,
+    range_from: Option<u64>,
+    timeout: Option<std::time::Duration>,
+) -> Result<reqwest::blocking::Response> {
     send_if_none_match(url, range_from, timeout, None)
 }
 
-fn send_if_none_match(url: &str, range_from: Option<u64>, timeout: Option<std::time::Duration>, etag: Option<&str>) -> Result<reqwest::blocking::Response> {
+fn send_if_none_match(
+    url: &str,
+    range_from: Option<u64>,
+    timeout: Option<std::time::Duration>,
+    etag: Option<&str>,
+) -> Result<reqwest::blocking::Response> {
     let c = client()?;
     let mut cur = url.to_string();
     for _ in 0..7 {
@@ -127,8 +152,23 @@ fn send_if_none_match(url: &str, range_from: Option<u64>, timeout: Option<std::t
         }
         let r = req.send()?;
         if r.status().is_redirection() {
-            let Some(loc) = r.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()) else { return Ok(r) };
-            cur = if loc.starts_with("http") { loc.to_string() } else { format!("{}://{}{}", cur.split("://").next().unwrap_or("https"), host_of(&cur), loc) };
+            let Some(loc) = r
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+            else {
+                return Ok(r);
+            };
+            cur = if loc.starts_with("http") {
+                loc.to_string()
+            } else {
+                format!(
+                    "{}://{}{}",
+                    cur.split("://").next().unwrap_or("https"),
+                    host_of(&cur),
+                    loc
+                )
+            };
             continue;
         }
         return Ok(r);
@@ -140,7 +180,11 @@ pub fn join(base: &str, rel: &str) -> String {
     if is_absolute(rel) {
         return rel.to_string();
     }
-    format!("{}/{}", base.trim_end_matches('/'), rel.trim_start_matches('/'))
+    format!(
+        "{}/{}",
+        base.trim_end_matches('/'),
+        rel.trim_start_matches('/')
+    )
 }
 
 fn file_path(url: &str) -> Option<std::path::PathBuf> {
@@ -158,7 +202,9 @@ fn status_err(url: &str, st: reqwest::StatusCode) -> Error {
     if st.as_u16() == 404 {
         Error::NotFound(url.to_string())
     } else if st.as_u16() == 401 || st.as_u16() == 403 {
-        msg(format!("{url}: HTTP {st}: access denied (missing or wrong token for a private host?)"))
+        msg(format!(
+            "{url}: HTTP {st}: access denied (missing or wrong token for a private host?)"
+        ))
     } else {
         msg(format!("{url}: HTTP {st}"))
     }
@@ -177,11 +223,22 @@ fn mega_resolve(url: &str) -> Result<(crate::mega::Link, String, u64)> {
     let link = crate::mega::parse(url)?;
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let api = format!("{}/cs?id={seq}", crate::mega::api_base().trim_end_matches('/'));
+    let api = format!(
+        "{}/cs?id={seq}",
+        crate::mega::api_base().trim_end_matches('/')
+    );
     let body = serde_json::json!([{ "a": "g", "g": 1, "ssl": 2, "p": link.id }]).to_string();
-    let r = client()?.post(&api).timeout(std::time::Duration::from_secs(60)).header("Content-Type", "application/json").body(body).send()?;
+    let r = client()?
+        .post(&api)
+        .timeout(std::time::Duration::from_secs(60))
+        .header("Content-Type", "application/json")
+        .body(body)
+        .send()?;
     if !r.status().is_success() {
-        return Err(Error::Net(format!("{url}: MEGA API answered HTTP {}", r.status())));
+        return Err(Error::Net(format!(
+            "{url}: MEGA API answered HTTP {}",
+            r.status()
+        )));
     }
     let v: serde_json::Value = serde_json::from_slice(&r.bytes()?)?;
     let first = if v.is_array() { v[0].clone() } else { v };
@@ -191,7 +248,10 @@ fn mega_resolve(url: &str) -> Result<(crate::mega::Link, String, u64)> {
     if let Some(code) = first["e"].as_i64() {
         return Err(crate::mega::api_error(url, code));
     }
-    let g = first["g"].as_str().filter(|g| g.starts_with("http")).ok_or_else(|| msg(format!("{url}: MEGA sent no download address")))?;
+    let g = first["g"]
+        .as_str()
+        .filter(|g| g.starts_with("http"))
+        .ok_or_else(|| msg(format!("{url}: MEGA sent no download address")))?;
     Ok((link, g.to_string(), first["s"].as_u64().unwrap_or(0)))
 }
 
@@ -218,7 +278,11 @@ pub fn get_bytes_if_changed(url: &str, etag: Option<&str>) -> Result<Fetched> {
     if !r.status().is_success() {
         return Err(status_err(url, r.status()));
     }
-    let new_etag = r.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let new_etag = r
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     Ok(Fetched::Body(r.bytes()?.to_vec(), new_etag))
 }
 
@@ -247,7 +311,13 @@ pub fn get_bytes(url: &str) -> Result<Vec<u8>> {
 /// Downloads to `dest` through `dest.part`, resuming a partial file. The result is only moved to `dest` when size and
 /// SHA-256 match; a wrong file never replaces anything. `progress(done, total)` returns `false` to cancel.
 /// `size` 0 / empty `sha256` skip the checks (classic Thor Patcher lists carry neither).
-pub fn download(url: &str, dest: &Path, size: u64, sha256: &str, progress: &mut dyn FnMut(u64, u64) -> bool) -> Result<()> {
+pub fn download(
+    url: &str,
+    dest: &Path,
+    size: u64,
+    sha256: &str,
+    progress: &mut dyn FnMut(u64, u64) -> bool,
+) -> Result<()> {
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
     }
@@ -264,25 +334,41 @@ pub fn download(url: &str, dest: &Path, size: u64, sha256: &str, progress: &mut 
         let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
         let have = if size > 0 && have > size { 0 } else { have };
         // MEGA: temporary address, resume as a "/start-end" suffix of it, decryption of every chunk
-        let mega = if crate::mega::is_mega(url) { Some(mega_resolve(url)?) } else { None };
+        let mega = if crate::mega::is_mega(url) {
+            Some(mega_resolve(url)?)
+        } else {
+            None
+        };
         let (resp, resumed) = match &mega {
             Some((_, g, msize)) => {
                 let msize = if size > 0 { size } else { *msize };
                 let from = if msize > 0 && have >= msize { 0 } else { have };
-                let real = if from > 0 && msize > 0 { format!("{g}/{from}-{}", msize - 1) } else { g.clone() };
+                let real = if from > 0 && msize > 0 {
+                    format!("{g}/{from}-{}", msize - 1)
+                } else {
+                    g.clone()
+                };
                 let r = send(&real, None, None)?;
                 let ok = r.status().is_success();
                 (r, ok && from > 0)
             }
             None => {
-                let r = send(&resolve(url), if have > 0 { Some(have) } else { None }, None)?;
+                let r = send(
+                    &resolve(url),
+                    if have > 0 { Some(have) } else { None },
+                    None,
+                )?;
                 let resumed = r.status().as_u16() == 206;
                 (r, resumed)
             }
         };
-        let decrypt = mega.as_ref().map(|(l, _, _)| crate::mega::Decryptor::new(l));
+        let decrypt = mega
+            .as_ref()
+            .map(|(l, _, _)| crate::mega::Decryptor::new(l));
         if mega.is_some() && resp.status().as_u16() == 509 {
-            return Err(msg(format!("{url}: MEGA transfer quota exceeded; try later or use another source")));
+            return Err(msg(format!(
+                "{url}: MEGA transfer quota exceeded; try later or use another source"
+            )));
         }
         if resp.status().as_u16() == 416 {
             // the partial file is already complete (or wrong): start over once
@@ -297,7 +383,13 @@ pub fn download(url: &str, dest: &Path, size: u64, sha256: &str, progress: &mut 
                 "{url}: the server sent a web page instead of the file (link not public, sign-in required or download quota exceeded)"
             )));
         }
-        let total = if size > 0 { size } else { resp.content_length().map(|l| l + if resumed { have } else { 0 }).unwrap_or(0) };
+        let total = if size > 0 {
+            size
+        } else {
+            resp.content_length()
+                .map(|l| l + if resumed { have } else { 0 })
+                .unwrap_or(0)
+        };
         let mut out = std::fs::OpenOptions::new()
             .create(true)
             .write(true)
@@ -354,10 +446,17 @@ pub fn download(url: &str, dest: &Path, size: u64, sha256: &str, progress: &mut 
                         return Err(Error::Cancelled);
                     }
                     if silent >= STALL {
-                        return Err(Error::Net(format!("{url}: no data for {} s, the source is stalled", STALL.as_secs())));
+                        return Err(Error::Net(format!(
+                            "{url}: no data for {} s, the source is stalled",
+                            STALL.as_secs()
+                        )));
                     }
                 }
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(Error::Net(format!("{url}: the connection was closed early"))),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(Error::Net(format!(
+                        "{url}: the connection was closed early"
+                    )))
+                }
             }
         }
         out.flush().map_err(|e| io_err(&part, e))?;
@@ -367,7 +466,10 @@ pub fn download(url: &str, dest: &Path, size: u64, sha256: &str, progress: &mut 
     let hash_bad = !sha256.is_empty() && !sha256_file(&part)?.eq_ignore_ascii_case(sha256);
     if size_bad || hash_bad {
         let _ = std::fs::remove_file(&part);
-        return Err(Error::Msg(format!("{}: size or SHA-256 differs from the patch list, the download was discarded", dest.display())));
+        return Err(Error::Msg(format!(
+            "{}: size or SHA-256 differs from the patch list, the download was discarded",
+            dest.display()
+        )));
     }
     std::fs::rename(&part, dest).map_err(|e| io_err(dest, e))?;
     Ok(())

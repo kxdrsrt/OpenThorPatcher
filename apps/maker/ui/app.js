@@ -485,6 +485,13 @@ $("#btn-theme").onclick = async () => {
   if (!dir) return;
   invoke("export_theme", { dir }).then((p) => status("Theme written to " + p + ". Edit it, then add its files on the Files page.")).catch((e) => status(String(e), false));
 };
+$("#btn-shortcut-icon").onclick = async () => {
+  const image = await T.dialog.open({ title: "Logo for the shortcut (PNG, JPEG, BMP or ICO)", filters: [{ name: "Pictures", extensions: ["png", "jpg", "jpeg", "bmp", "ico"] }] });
+  if (!image) return;
+  const dir = await T.dialog.open({ directory: true, title: "Master client folder (patcher-theme/shortcut.ico is written into it)" });
+  if (!dir) return;
+  invoke("make_shortcut_icon", { image, dir }).then((p) => status("Shortcut icon written to " + p + ". Add it on the Files page, then publish.")).catch((e) => status(String(e), false));
+};
 $("#btn-site-add").onclick = () => {
   const v = $("#site-new").value.trim();
   if (!v) return;

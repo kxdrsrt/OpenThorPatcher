@@ -106,6 +106,7 @@ swapped in; the old file is **replaced completely**, a `.bak` only stays with `-
 - **Fast and polite:** up to 4 downloads at the same time (configurable) and an optional bandwidth limit for all of them together.
 - **Self-update:** the signed patch list can offer a newer patcher; it replaces itself before patching (SHA-256 checked, never loops on a wrong build).
 - **MidgardCP:** news written once in the web panel arrive in the signed patch list at every publish; the patcher shows the realm's players online.
+- **Desktop shortcut with your own icon:** the Patch Maker turns a logo into `patcher-theme/shortcut.ico`; players create the shortcut from the patcher's settings (Windows).
 - **Player window:** Website button, link buttons with icons (Discord, forum, GitHub …), login/char/map server status dots, a big Play button and **RO Setup**.
 - **Themes, news and changelog:** the player window is a themeable folder (default: a Ragnarok-style night-blue theme with the logo sticking out of the window); news and changelog are written in the Patch Maker and travel in the signed patch list.
 - **Optional packs** (for example OdinGuard's competitive pack) with a per-player switch that survives patching.

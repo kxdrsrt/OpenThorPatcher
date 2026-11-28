@@ -11,7 +11,10 @@ use crate::{msg, Result};
 /// (also headings); table rows become `cell | cell` lines; links keep their text and get the address in brackets
 /// (relative ones made absolute against `base`, the panel's address).
 pub fn html_to_markup(html: &str, base: &str) -> String {
-    let origin = base.split_once("://").map(|(s, rest)| format!("{s}://{}", rest.split('/').next().unwrap_or(""))).unwrap_or_default();
+    let origin = base
+        .split_once("://")
+        .map(|(s, rest)| format!("{s}://{}", rest.split('/').next().unwrap_or("")))
+        .unwrap_or_default();
     let mut out = String::new();
     let mut rest = html;
     let mut href: Vec<String> = Vec::new();
@@ -51,7 +54,12 @@ pub fn html_to_markup(html: &str, base: &str) -> String {
         let tag = &rest[lt + 1..lt + gt];
         rest = &rest[lt + gt + 1..];
         let closing = tag.starts_with('/');
-        let name: String = tag.trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+        let name: String = tag
+            .trim_start_matches('/')
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect::<String>()
+            .to_ascii_lowercase();
         match (name.as_str(), closing) {
             ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", false) => out.push_str("\n\n**"),
             ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", true) => out.push_str("**\n\n"),
@@ -78,12 +86,31 @@ pub fn html_to_markup(html: &str, base: &str) -> String {
             ("li", false) => out.push_str("\n- "),
             ("strong" | "b", _) => out.push_str("**"),
             ("a", false) => {
-                let h = tag.split("href=").nth(1).map(|v| v.trim_start_matches(['"', '\'']).split(['"', '\'', ' ']).next().unwrap_or("").to_string()).unwrap_or_default();
+                let h = tag
+                    .split("href=")
+                    .nth(1)
+                    .map(|v| {
+                        v.trim_start_matches(['"', '\''])
+                            .split(['"', '\'', ' '])
+                            .next()
+                            .unwrap_or("")
+                            .to_string()
+                    })
+                    .unwrap_or_default();
                 let h = entities(&h);
-                href.push(if h.starts_with('/') && !h.starts_with("//") && !origin.is_empty() { format!("{origin}{h}") } else { h });
+                href.push(
+                    if h.starts_with('/') && !h.starts_with("//") && !origin.is_empty() {
+                        format!("{origin}{h}")
+                    } else {
+                        h
+                    },
+                );
             }
             ("a", true) => {
-                if let Some(h) = href.pop().filter(|h| h.starts_with("https://") || h.starts_with("http://")) {
+                if let Some(h) = href
+                    .pop()
+                    .filter(|h| h.starts_with("https://") || h.starts_with("http://"))
+                {
                     out.push_str(&format!(" ({h})"));
                 }
             }
@@ -106,7 +133,9 @@ pub fn html_to_markup(html: &str, base: &str) -> String {
     }
     let mut kept: Vec<String> = Vec::new();
     for (i, l) in lines.iter().enumerate() {
-        let between_items = l.is_empty() && kept.last().is_some_and(|p| p.starts_with("- ")) && lines.get(i + 1).is_some_and(|n| n.starts_with("- "));
+        let between_items = l.is_empty()
+            && kept.last().is_some_and(|p| p.starts_with("- "))
+            && lines.get(i + 1).is_some_and(|n| n.starts_with("- "));
         if !between_items {
             kept.push(l.clone());
         }
@@ -133,7 +162,9 @@ fn entities(s: &str) -> String {
             "quot" => Some('"'),
             "apos" | "#39" | "#x27" => Some('\''),
             "nbsp" => Some(' '),
-            _ if e.starts_with("#x") => u32::from_str_radix(&e[2..], 16).ok().and_then(char::from_u32),
+            _ if e.starts_with("#x") => u32::from_str_radix(&e[2..], 16)
+                .ok()
+                .and_then(char::from_u32),
             _ if e.starts_with('#') => e[1..].parse().ok().and_then(char::from_u32),
             _ => None,
         };
@@ -156,21 +187,41 @@ fn entities(s: &str) -> String {
 /// is the address the answer came from (for relative links).
 pub fn parse_news(bytes: &[u8], base: &str) -> Result<Vec<NewsItem>> {
     let v: serde_json::Value = serde_json::from_slice(bytes)?;
-    let items = v.get("items").and_then(|i| i.as_array()).or_else(|| v.as_array()).ok_or_else(|| msg("the news answer has no item list"))?;
+    let items = v
+        .get("items")
+        .and_then(|i| i.as_array())
+        .or_else(|| v.as_array())
+        .ok_or_else(|| msg("the news answer has no item list"))?;
     let mut out = Vec::new();
     for it in items {
         let title = it["title"].as_str().unwrap_or("").trim().to_string();
         if title.is_empty() {
             continue;
         }
-        let date = it["date"].as_str().or_else(|| it["published_at"].as_str()).unwrap_or("").chars().take(10).collect();
+        let date = it["date"]
+            .as_str()
+            .or_else(|| it["published_at"].as_str())
+            .unwrap_or("")
+            .chars()
+            .take(10)
+            .collect();
         let body = match (it["body"].as_str(), it["html"].as_str()) {
             (Some(b), _) => b.to_string(),
             (None, Some(h)) => html_to_markup(h, base),
             _ => String::new(),
         };
-        let lang = it["lang"].as_str().or_else(|| it["locale"].as_str()).unwrap_or("").trim().to_ascii_lowercase();
-        out.push(NewsItem { date, title, body, lang });
+        let lang = it["lang"]
+            .as_str()
+            .or_else(|| it["locale"].as_str())
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        out.push(NewsItem {
+            date,
+            title,
+            body,
+            lang,
+        });
     }
     Ok(out)
 }
@@ -193,7 +244,11 @@ pub struct RealmState {
 fn realm_state(r: &serde_json::Value) -> RealmState {
     RealmState {
         id: r["id"].as_str().unwrap_or("").to_string(),
-        name: r["name"].as_str().or_else(|| r["id"].as_str()).unwrap_or("").to_string(),
+        name: r["name"]
+            .as_str()
+            .or_else(|| r["id"].as_str())
+            .unwrap_or("")
+            .to_string(),
         state: r["state"].as_str().unwrap_or("unknown").to_string(),
         players: r["players"].as_u64(),
     }
@@ -215,8 +270,16 @@ pub fn parse_status(bytes: &[u8], realm: &str) -> Result<RealmState> {
 pub fn parse_status_all(bytes: &[u8], realms: &str) -> Result<Vec<RealmState>> {
     let v: serde_json::Value = serde_json::from_slice(bytes)?;
     let list = v.as_array().cloned().unwrap_or_else(|| vec![v]);
-    let want: Vec<&str> = realms.split(',').map(str::trim).filter(|r| !r.is_empty()).collect();
-    Ok(list.iter().filter(|r| want.is_empty() || r["id"].as_str().is_some_and(|id| want.contains(&id))).map(realm_state).collect())
+    let want: Vec<&str> = realms
+        .split(',')
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .collect();
+    Ok(list
+        .iter()
+        .filter(|r| want.is_empty() || r["id"].as_str().is_some_and(|id| want.contains(&id)))
+        .map(realm_state)
+        .collect())
 }
 
 #[cfg(test)]
@@ -245,17 +308,46 @@ mod tests {
     #[test]
     fn midgardcp_news_and_status() {
         let n = parse_news(br#"{"total":2,"items":[{"id":2,"title":"Patch day","html":"<p>New maps</p>","realm":null,"pinned":false,"published_at":"2026-11-26T10:00:00Z"},{"id":1,"title":"","html":"x"}]}"#, "").unwrap();
-        assert_eq!(n, vec![NewsItem { date: "2026-11-26".into(), title: "Patch day".into(), body: "New maps".into(), lang: String::new() }]);
+        assert_eq!(
+            n,
+            vec![NewsItem {
+                date: "2026-11-26".into(),
+                title: "Patch day".into(),
+                body: "New maps".into(),
+                lang: String::new()
+            }]
+        );
         let own = parse_news(br#"[{"date":"2026-11-01","title":"Hi","body":"- a"}]"#, "").unwrap();
         assert_eq!(own[0].body, "- a");
         let langs = parse_news(br#"[{"title":"Hallo","body":"x","lang":"DE"},{"title":"Hi","body":"x","locale":"en"}]"#, "").unwrap();
-        assert_eq!((langs[0].lang.as_str(), langs[1].lang.as_str()), ("de", "en"), "the panel's language travels with the item");
+        assert_eq!(
+            (langs[0].lang.as_str(), langs[1].lang.as_str()),
+            ("de", "en"),
+            "the panel's language travels with the item"
+        );
         let s = br#"[{"id":"hr","name":"BurningRO HR","state":"online","players":42},{"id":"mlr","name":"M-LR","state":"degraded","players":null}]"#;
-        assert_eq!(parse_status(s, "mlr").unwrap(), RealmState { id: "mlr".into(), name: "M-LR".into(), state: "degraded".into(), players: None });
+        assert_eq!(
+            parse_status(s, "mlr").unwrap(),
+            RealmState {
+                id: "mlr".into(),
+                name: "M-LR".into(),
+                state: "degraded".into(),
+                players: None
+            }
+        );
         assert_eq!(parse_status(s, "").unwrap().players, Some(42));
         assert!(parse_status(s, "lr").is_err());
         let all = parse_status_all(s, "").unwrap();
-        assert_eq!(all.iter().map(|r| (r.id.as_str(), r.players)).collect::<Vec<_>>(), vec![("hr", Some(42)), ("mlr", None)]);
-        assert_eq!(parse_status_all(s, "mlr, nope").unwrap().len(), 1, "unknown ids are skipped");
+        assert_eq!(
+            all.iter()
+                .map(|r| (r.id.as_str(), r.players))
+                .collect::<Vec<_>>(),
+            vec![("hr", Some(42)), ("mlr", None)]
+        );
+        assert_eq!(
+            parse_status_all(s, "mlr, nope").unwrap().len(),
+            1,
+            "unknown ids are skipped"
+        );
     }
 }

@@ -19,6 +19,7 @@ pub mod project;
 pub mod providers;
 pub mod publish;
 pub mod selfupdate;
+pub mod shortcut;
 pub mod sign;
 pub mod sync;
 pub mod upload;
@@ -113,6 +114,9 @@ mod tests {
         assert!(safe_rel("/etc/passwd").is_err());
         assert!(safe_rel("C:\\Windows\\x").is_err());
         assert!(safe_rel("").is_err());
-        assert_eq!(safe_rel("data\\a\\b.txt").unwrap(), std::path::PathBuf::from("data/a/b.txt"));
+        assert_eq!(
+            safe_rel("data\\a\\b.txt").unwrap(),
+            std::path::PathBuf::from("data/a/b.txt")
+        );
     }
 }

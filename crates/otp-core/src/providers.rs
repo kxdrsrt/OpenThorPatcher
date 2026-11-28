@@ -8,24 +8,38 @@ fn drive_id(url: &str) -> Option<String> {
     if let Some(id) = url.strip_prefix("gdrive:") {
         return Some(id.trim().to_string());
     }
-    if !(url.contains("drive.google.com") || url.contains("docs.google.com") || url.contains("drive.usercontent.google.com")) {
+    if !(url.contains("drive.google.com")
+        || url.contains("docs.google.com")
+        || url.contains("drive.usercontent.google.com"))
+    {
         return None;
     }
     if let Some(i) = url.find("/d/") {
         let rest = &url[i + 3..];
-        let id: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+        let id: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
         if !id.is_empty() {
             return Some(id);
         }
     }
     let q = url.split_once('?')?.1;
-    q.split('&').find_map(|kv| kv.strip_prefix("id=")).map(|s| s.to_string())
+    q.split('&')
+        .find_map(|kv| kv.strip_prefix("id="))
+        .map(|s| s.to_string())
 }
 
 /// `gh:owner/repo@ref` → raw files of a GitHub repository, `gl:group/project@ref` → raw files of a GitLab project. Both also
 /// work for private repositories with a token header (see `Auth`). A `/path` after the ref is kept.
 pub fn expand_repo(base: &str) -> String {
-    let (kind, rest) = if let Some(r) = base.strip_prefix("gh:") { ("gh", r) } else if let Some(r) = base.strip_prefix("gl:") { ("gl", r) } else { return base.to_string() };
+    let (kind, rest) = if let Some(r) = base.strip_prefix("gh:") {
+        ("gh", r)
+    } else if let Some(r) = base.strip_prefix("gl:") {
+        ("gl", r)
+    } else {
+        return base.to_string();
+    };
     let (repo, tail) = match rest.split_once('@') {
         Some((r, t)) => (r, t),
         None => (rest, "main"),
@@ -43,7 +57,9 @@ pub fn resolve(url: &str) -> String {
     }
     if let Some(id) = drive_id(url) {
         // the usercontent host serves large files without the "virus scan" page when confirm=t is given
-        return format!("https://drive.usercontent.google.com/download?id={id}&export=download&confirm=t");
+        return format!(
+            "https://drive.usercontent.google.com/download?id={id}&export=download&confirm=t"
+        );
     }
     if url.contains("dropbox.com") {
         let (base, frag) = match url.split_once('#') {
@@ -62,9 +78,15 @@ pub fn resolve(url: &str) -> String {
         return out + &frag;
     }
     if url.contains("onedrive.live.com") {
-        let u = url.replace("/redir?", "/download?").replace("/embed?", "/download?");
+        let u = url
+            .replace("/redir?", "/download?")
+            .replace("/embed?", "/download?");
         if !u.contains("download") {
-            return if u.contains('?') { format!("{u}&download=1") } else { format!("{u}?download=1") };
+            return if u.contains('?') {
+                format!("{u}&download=1")
+            } else {
+                format!("{u}?download=1")
+            };
         }
         return u;
     }
@@ -73,7 +95,13 @@ pub fn resolve(url: &str) -> String {
 
 /// Is `s` a full link (not relative to a mirror)?
 pub fn is_absolute(s: &str) -> bool {
-    s.starts_with("http://") || s.starts_with("https://") || s.starts_with("file://") || s.starts_with("gdrive:") || s.starts_with("gh:") || s.starts_with("gl:") || s.starts_with("mega:")
+    s.starts_with("http://")
+        || s.starts_with("https://")
+        || s.starts_with("file://")
+        || s.starts_with("gdrive:")
+        || s.starts_with("gh:")
+        || s.starts_with("gl:")
+        || s.starts_with("mega:")
 }
 
 #[cfg(test)]
@@ -82,25 +110,50 @@ mod tests {
 
     #[test]
     fn drive_links() {
-        let want = "https://drive.usercontent.google.com/download?id=1AbC-d_9&export=download&confirm=t";
-        assert_eq!(resolve("https://drive.google.com/file/d/1AbC-d_9/view?usp=sharing"), want);
+        let want =
+            "https://drive.usercontent.google.com/download?id=1AbC-d_9&export=download&confirm=t";
+        assert_eq!(
+            resolve("https://drive.google.com/file/d/1AbC-d_9/view?usp=sharing"),
+            want
+        );
         assert_eq!(resolve("https://drive.google.com/open?id=1AbC-d_9"), want);
-        assert_eq!(resolve("https://drive.google.com/uc?export=download&id=1AbC-d_9"), want);
+        assert_eq!(
+            resolve("https://drive.google.com/uc?export=download&id=1AbC-d_9"),
+            want
+        );
         assert_eq!(resolve("gdrive:1AbC-d_9"), want);
     }
 
     #[test]
     fn repo_shorthands() {
-        assert_eq!(expand_repo("gh:me/patches@main"), "https://raw.githubusercontent.com/me/patches/main");
-        assert_eq!(expand_repo("gl:grp/proj@v1"), "https://gitlab.com/grp/proj/-/raw/v1");
-        assert_eq!(expand_repo("gh:me/patches"), "https://raw.githubusercontent.com/me/patches/main");
+        assert_eq!(
+            expand_repo("gh:me/patches@main"),
+            "https://raw.githubusercontent.com/me/patches/main"
+        );
+        assert_eq!(
+            expand_repo("gl:grp/proj@v1"),
+            "https://gitlab.com/grp/proj/-/raw/v1"
+        );
+        assert_eq!(
+            expand_repo("gh:me/patches"),
+            "https://raw.githubusercontent.com/me/patches/main"
+        );
     }
 
     #[test]
     fn dropbox_and_plain() {
-        assert_eq!(resolve("https://www.dropbox.com/s/x/a.thor?dl=0"), "https://www.dropbox.com/s/x/a.thor?dl=1");
-        assert_eq!(resolve("https://www.dropbox.com/s/x/a.thor"), "https://www.dropbox.com/s/x/a.thor?dl=1");
-        assert_eq!(resolve("https://patch.example.com/a.thor"), "https://patch.example.com/a.thor");
+        assert_eq!(
+            resolve("https://www.dropbox.com/s/x/a.thor?dl=0"),
+            "https://www.dropbox.com/s/x/a.thor?dl=1"
+        );
+        assert_eq!(
+            resolve("https://www.dropbox.com/s/x/a.thor"),
+            "https://www.dropbox.com/s/x/a.thor?dl=1"
+        );
+        assert_eq!(
+            resolve("https://patch.example.com/a.thor"),
+            "https://patch.example.com/a.thor"
+        );
         assert!(is_absolute("gdrive:abc") && !is_absolute("patches/a.thor"));
     }
 }
