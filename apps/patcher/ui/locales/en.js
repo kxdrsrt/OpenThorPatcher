@@ -2,6 +2,8 @@
 I18N.add("en", {
   _name: "English",
   "title.status": "Server status",
+  "title.online": "Players online",
+  "online.label": "Online",
   "web.title": "Open the server's website",
   "web": "Website",
   "settings": "Settings",

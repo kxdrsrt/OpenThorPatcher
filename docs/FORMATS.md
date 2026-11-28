@@ -83,8 +83,9 @@ written by the project's `external` map; those files are never copied into the s
 itself to `<name>.old`, puts the new file in its place and restarts with `--updated-to <version>`; the new process deletes
 `.old`. If the restarted program still reports an older version than announced (a wrong build on the site), it does not
 update again and shows a warning instead of looping. `status_url`/`status_realm` (0.2.0) point at a web panel's JSON
-status (MidgardCP `GET /api/v1/status`: `[{id, name, state, players}]`); the patcher shows the realm's players online next
-to the server dots, every 30 s. Since 0.2.0 the patcher downloads up to 4 files at the same time (`parallel` in
+status (MidgardCP `GET /api/v1/status`: `[{id, name, state, players}]`); the patcher shows the players online per realm in a row under
+the server dots, every 30 s. `status_realm` is one id, a comma-separated list, or empty for every realm of the answer (0.6.4;
+older patchers show only the first realm of an empty value). Since 0.2.0 the patcher downloads up to 4 files at the same time (`parallel` in
 `patcher.json` or the player's settings) and can limit the bandwidth (`max_kbps`, all downloads together); Thor patches
 are still applied in id order after their downloads.
 

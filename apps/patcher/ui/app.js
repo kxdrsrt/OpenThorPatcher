@@ -44,19 +44,31 @@ function renderChangelog(c) {
   root.innerHTML = items.map((e) => `<article class="change-entry"><div>${e.version ? `<span class="ver">${esc(e.version)}</span>` : ""}<time>${esc(e.date)}</time></div>${e.title ? `<h4>${esc(e.title)}</h4>` : ""}<ul>${(e.items || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></article>`).join("");
 }
 
-/* Players online from the web panel (MidgardCP), next to the server dots. */
+/* Players online per realm from the web panel (MidgardCP), in their own row under the server dots. */
 async function refreshOnline() {
-  const o = $("#online");
-  if (!checked || !checked.has_status) { o.hidden = true; return; }
-  let r = null;
-  try { r = await invoke("panel_status"); } catch { r = null; }
-  if (!r) { o.hidden = true; return; }
-  o.hidden = false;
-  const down = r.state === "offline";
-  o.className = "online " + (r.state === "online" ? "ok" : r.state === "degraded" ? "warn" : down ? "bad" : "neutral");
-  o.textContent = down ? t("online.offline") : r.players != null ? t("online.n", { n: r.players }) : r.state === "unknown" ? "" : r.state;
-  o.hidden = !o.textContent;
-  o.title = `${r.name}: ${r.state}`;
+  const root = $("#online");
+  let list = [];
+  if (checked && checked.has_status) { try { list = (await invoke("panel_status")) || []; } catch { list = []; } }
+  root.innerHTML = "";
+  root.hidden = !list.length;
+  if (!list.length) return;
+  const lead = document.createElement("span");
+  lead.className = "online-lead";
+  lead.textContent = t("online.label");
+  root.appendChild(lead);
+  for (const r of list) {
+    const down = r.state === "offline";
+    const e = document.createElement("span");
+    e.className = "online-item " + (r.state === "online" ? "ok" : r.state === "degraded" ? "warn" : down ? "bad" : "neutral");
+    // "BurningRO HR" next to the server name "BurningRO" is just "HR"
+    const own = (info && info.name) || "";
+    const short = own && r.name.startsWith(own + " ") ? r.name.slice(own.length + 1) : r.name;
+    e.innerHTML = "<b></b><span></span>";
+    e.querySelector("b").textContent = short;
+    e.lastChild.textContent = down ? t("online.offline") : r.players != null ? String(r.players) : "–";
+    e.title = `${r.name}: ${r.state}` + (r.players != null ? ` (${t("online.n", { n: r.players })})` : "");
+    root.appendChild(e);
+  }
 }
 
 /* Server status at the top left: one dot per server (login, char, map), refreshed every 30 s. */

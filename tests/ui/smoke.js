@@ -120,8 +120,9 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
       case "set_settings": w.savedLang = a.language; return null;
       case "get_theme": return null;
       case "server_status": return [{ name: "Login", ok: true, ms: 12 }, { name: "Char", ok: true, ms: 15 }, { name: "Map", ok: false, ms: 2500 }];
+      case "panel_status": return [{ id: "hr", name: "TestRO HR", state: "online", players: 12 }, { id: "mlr", name: "TestRO M-LR", state: "degraded", players: 3 }, { id: "x", name: "Other", state: "offline", players: null }];
       case "open_url": w.opened = (w.opened || []).concat(a.url); return null;
-      case "check": return Object.assign({ server: "TestRO", notice: "Welcome!", news: [{ date: "2026-11-25", title: "Hello <b>", body: "Para one\n\n- item **bold**\n- [link](https://x.y/z)" }], changelog: [{ date: "2026-11-25", version: "Patch 3", title: "T", items: ["one", "two"] }], website: "https://burning.example", links: [{ title: "Discord", url: "https://discord.gg/x" }, { title: "bad", url: "javascript:alert(1)" }], news_url: "", open: true, message: "", packs: [{ id: "comp", title: "Competitive", on: true, locked: false }], can_play: true, can_setup: true, summary }, extra);
+      case "check": return Object.assign({ server: "TestRO", notice: "Welcome!", news: [{ date: "2026-11-25", title: "Hello <b>", body: "Para one\n\n- item **bold**\n- [link](https://x.y/z)" }], changelog: [{ date: "2026-11-25", version: "Patch 3", title: "T", items: ["one", "two"] }], website: "https://burning.example", links: [{ title: "Discord", url: "https://discord.gg/x" }, { title: "bad", url: "javascript:alert(1)" }], news_url: "", has_status: true, open: true, message: "", packs: [{ id: "comp", title: "Competitive", on: true, locked: false }], can_play: true, can_setup: true, summary }, extra);
       case "patch": return summary;
       case "play": w.plays = (w.plays || 0) + 1; if (w.playErr) throw w.playErr; return null;
       default: return null; } } },
@@ -136,6 +137,10 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   ok(d.querySelectorAll("#p-changelog .change-entry li").length === 2, "patcher: changelog");
   ok(!d.getElementById("btn-web").hidden, "patcher: website button");
   ok(d.querySelectorAll("#srv .srv-item").length === 3 && d.querySelectorAll("#srv .srv-item.bad").length === 1, "patcher: server status dots");
+  const on = [...d.querySelectorAll("#online .online-item")].map((e) => e.textContent);
+  ok(!d.getElementById("online").hidden && on.join("|") === "HR12|M-LR3|Otheroffline", "patcher: players online per realm, the server name is dropped from the label (" + on.join("|") + ")");
+  ok(d.querySelector("#online .online-item.warn b").textContent === "M-LR" && d.querySelectorAll("#online .online-item.bad").length === 1, "patcher: realm state colours");
+  ok(d.querySelector("#srv").nextElementSibling === d.getElementById("online"), "patcher: the online row sits under the server dots");
   ok(d.querySelector("#foot-links a use").getAttribute("href") === "#b-discord", "patcher: Discord link icon");
   ok(d.getElementById("btn-setup").textContent.includes("RO Setup"), "patcher: RO Setup label");
   d.getElementById("btn-web").click(); await sleep(20);

@@ -647,19 +647,20 @@ async fn update_patcher(app: tauri::AppHandle, st: State<'_, Arc<App>>) -> Res<S
     Ok(v)
 }
 
-/// The realm state from the web panel (`status_url` of the list, MidgardCP `/api/v1/status`).
+/// The realm states from the web panel (`status_url` of the list, MidgardCP `/api/v1/status`); `status_realm` is one id,
+/// a comma-separated list, or empty for every realm.
 #[tauri::command]
-async fn panel_status(app: tauri::AppHandle, st: State<'_, Arc<App>>) -> Res<Option<otp_core::midgard::RealmState>> {
+async fn panel_status(app: tauri::AppHandle, st: State<'_, Arc<App>>) -> Res<Vec<otp_core::midgard::RealmState>> {
     let (url, realm) = match st.last.lock().map_err(err)?.as_ref() {
         Some(l) if !l.status_url.is_empty() => (l.status_url.clone(), l.status_realm.clone()),
-        _ => return Ok(None),
+        _ => return Ok(Vec::new()),
     };
     let cfg = load_cfg()?;
     let c = core_config(&app, &cfg, &st);
     tauri::async_runtime::spawn_blocking(move || {
         crate::sync_auth(&c);
         let b = otp_core::fetch::get_bytes(&url).map_err(err)?;
-        otp_core::midgard::parse_status(&b, &realm).map(Some).map_err(err)
+        otp_core::midgard::parse_status_all(&b, &realm).map_err(err)
     })
     .await
     .map_err(err)?

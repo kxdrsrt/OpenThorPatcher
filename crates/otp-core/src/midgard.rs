@@ -183,12 +183,23 @@ pub fn fetch_news(url: &str) -> Result<Vec<NewsItem>> {
 /// The state of one realm in a MidgardCP status answer (`GET /api/v1/status`).
 #[derive(Debug, Clone, serde::Serialize, PartialEq)]
 pub struct RealmState {
+    pub id: String,
     pub name: String,
     /// `online`, `degraded`, `offline` or `unknown`
     pub state: String,
     pub players: Option<u64>,
 }
 
+fn realm_state(r: &serde_json::Value) -> RealmState {
+    RealmState {
+        id: r["id"].as_str().unwrap_or("").to_string(),
+        name: r["name"].as_str().or_else(|| r["id"].as_str()).unwrap_or("").to_string(),
+        state: r["state"].as_str().unwrap_or("unknown").to_string(),
+        players: r["players"].as_u64(),
+    }
+}
+
+/// One realm of a status answer: `realm` empty = the first one.
 pub fn parse_status(bytes: &[u8], realm: &str) -> Result<RealmState> {
     let v: serde_json::Value = serde_json::from_slice(bytes)?;
     let list = v.as_array().cloned().unwrap_or_else(|| vec![v]);
@@ -196,11 +207,16 @@ pub fn parse_status(bytes: &[u8], realm: &str) -> Result<RealmState> {
         .iter()
         .find(|r| realm.is_empty() || r["id"].as_str() == Some(realm))
         .ok_or_else(|| msg(format!("realm {realm} is not in the status answer")))?;
-    Ok(RealmState {
-        name: r["name"].as_str().or_else(|| r["id"].as_str()).unwrap_or("").to_string(),
-        state: r["state"].as_str().unwrap_or("unknown").to_string(),
-        players: r["players"].as_u64(),
-    })
+    Ok(realm_state(r))
+}
+
+/// Several realms for the player window, in the order of the answer. `realms` is a comma-separated list of ids; empty = all
+/// realms of the answer. Unknown ids are skipped (a realm the panel no longer has must not hide the others).
+pub fn parse_status_all(bytes: &[u8], realms: &str) -> Result<Vec<RealmState>> {
+    let v: serde_json::Value = serde_json::from_slice(bytes)?;
+    let list = v.as_array().cloned().unwrap_or_else(|| vec![v]);
+    let want: Vec<&str> = realms.split(',').map(str::trim).filter(|r| !r.is_empty()).collect();
+    Ok(list.iter().filter(|r| want.is_empty() || r["id"].as_str().is_some_and(|id| want.contains(&id))).map(realm_state).collect())
 }
 
 #[cfg(test)]
@@ -235,8 +251,11 @@ mod tests {
         let langs = parse_news(br#"[{"title":"Hallo","body":"x","lang":"DE"},{"title":"Hi","body":"x","locale":"en"}]"#, "").unwrap();
         assert_eq!((langs[0].lang.as_str(), langs[1].lang.as_str()), ("de", "en"), "the panel's language travels with the item");
         let s = br#"[{"id":"hr","name":"BurningRO HR","state":"online","players":42},{"id":"mlr","name":"M-LR","state":"degraded","players":null}]"#;
-        assert_eq!(parse_status(s, "mlr").unwrap(), RealmState { name: "M-LR".into(), state: "degraded".into(), players: None });
+        assert_eq!(parse_status(s, "mlr").unwrap(), RealmState { id: "mlr".into(), name: "M-LR".into(), state: "degraded".into(), players: None });
         assert_eq!(parse_status(s, "").unwrap().players, Some(42));
         assert!(parse_status(s, "lr").is_err());
+        let all = parse_status_all(s, "").unwrap();
+        assert_eq!(all.iter().map(|r| (r.id.as_str(), r.players)).collect::<Vec<_>>(), vec![("hr", Some(42)), ("mlr", None)]);
+        assert_eq!(parse_status_all(s, "mlr, nope").unwrap().len(), 1, "unknown ids are skipped");
     }
 }
