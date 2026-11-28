@@ -318,7 +318,7 @@ function useLanguage(pref) {
 
 /* An operator theme (client folder / patcher-theme) replaces the built-in "Midgard Night": its CSS goes after the
    default's, its variables and logo override the defaults. No theme folder = the built-in look. */
-async function loadTheme() {
+async function loadTheme(label = true) {
   let th = null;
   try { th = await invoke("get_theme"); } catch { th = null; }
   const style = $("#theme-custom");
@@ -327,7 +327,7 @@ async function loadTheme() {
   for (const [k, v] of Object.entries(th?.vars || {})) root.style.setProperty(k, v);
   if (th?.logo) $("#logo").src = th.logo;
   theme = th;
-  footTheme();
+  if (label) footTheme();
 }
 
 let theme = null;
@@ -394,13 +394,15 @@ setInterval(() => { if (!patching) { refreshServers(); refreshOnline(); } }, 300
     } else if (p.kind === "applied") { log(t("log.applied", { target: p.target, id: p.id })); bar(0, 0); $("#p-name").textContent = t("state.applying"); $("#p-size").textContent = ""; }
     else if (p.kind === "removed") log(t("log.removed", { path: p.path }));
   });
-  info = await invoke("init");
-  await loadLocales();
+  // three independent calls into the backend: ask for them together instead of one after the other
+  const themeLoaded = loadTheme(false);
+  [info] = await Promise.all([invoke("init"), loadLocales()]);
   useLanguage(info.language);
   $("#name").textContent = info.name;
   $("#foot-ver").textContent = `OpenThor Patcher v${info.version}`;
   document.title = info.name + " Patcher";
-  await loadTheme();
+  await themeLoaded;
+  footTheme();
   if (info.error) { state("bad", t("state.unconfigured"), I18N.err(info.error), "error"); idle(); buttons(); return; }
   const c = await check(false);
   if (c && c.update && await selfUpdate()) return;

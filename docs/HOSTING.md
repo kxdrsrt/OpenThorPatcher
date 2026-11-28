@@ -127,6 +127,19 @@ GitHub token never goes to the second source.
 one it applied, a missing primary, and a damaged file on one source (`tests/e2e.sh`). The 45-second stall limit and the proxy
 setting are in the code and have **not** been tested against a real stalled server or a real proxy.
 
+## Fast starts: the patch list is cached (0.6.3)
+
+The patch list of a big client is about 1 MB. The patcher keeps the last verified copy in `_patch/cache/` together with the
+server's `ETag` and asks "still current?" (`If-None-Match`) on the next start; most starts get a short `304` and transfer
+nothing. The small `.sig` file is always fetched and the signature is checked against the copy every time, so a damaged or
+swapped copy is never trusted (it is dropped and the list is fetched in full). Any web server that sends `ETag` (nginx, Apache,
+GitHub Pages, Cloudflare) works without setup; a server without it just sends the whole list as before. The patcher also reads
+the list once per start (the check and the patching share it), and writes `_patch/state.json` only when something changed.
+
+*Tested:* `tests/e2e.sh` ("patch list cache"): one request per run, `304` on the next start, state file untouched, damaged copy
+refetched, a new list arrives. Measured in a Windows VM against the live site: `otp patch --dry-run` on a 4,300-file client
+about 0.9–1.2 s before, 0.45 s after.
+
 ## Moving the patch site to another address (server move, 0.6.2)
 
 The address in a player's `patcher.json` cannot be changed from outside, so a move needs the **old address to stay up long

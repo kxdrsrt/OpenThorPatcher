@@ -296,13 +296,16 @@ async fn check(app: tauri::AppHandle, st: State<'_, Arc<App>>, force: bool) -> R
     let st = st.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut c = core_config(&app, &cfg, &st);
-        let list = sync::fetch_list(&c).map_err(err);
-        // a classic plist.txt server has no patchlist.json: still report what it needs
-        let (open, message) = list.as_ref().map(|l| (l.allow_patching, l.message.clone())).unwrap_or((true, String::new()));
+        // a server that is down fails here once; reading the list a second time would only double the wait
+        let l = match sync::fetch_list(&c) {
+            Ok(l) => Some(l),
+            Err(otp_core::Error::NotFound(_)) => None, // a classic plist.txt server has no patchlist.json: still report what it needs
+            Err(e) => return Err(err(e)),
+        };
+        let (open, message) = l.as_ref().map(|l| (l.allow_patching, l.message.clone())).unwrap_or((true, String::new()));
         c.dry_run = true;
         c.force_check = force;
-        let summary = if open { sync::run(&c, &mut |_| {}).map_err(err)? } else { Summary::default() };
-        let l = list.ok();
+        let summary = if open { sync::run_with(&c, l.clone(), &mut |_| {}).map_err(err)? } else { Summary::default() };
         let packs = l
             .as_ref()
             .and_then(|l| l.data_ini.as_ref())

@@ -74,17 +74,30 @@ fn auth_for(url: &str) -> Vec<(String, String)> {
     }
 }
 
-fn client(timeout: Option<std::time::Duration>) -> Result<reqwest::blocking::Client> {
+/// One HTTP client for the whole run, so a start (patch list, its signature, then the files) reuses connections instead
+/// of paying a TLS handshake per request. It is rebuilt when the proxy setting changes. Timeouts are set per request.
+static CLIENT: Mutex<Option<(Option<String>, reqwest::blocking::Client)>> = Mutex::new(None);
+
+fn client() -> Result<reqwest::blocking::Client> {
+    let proxy = PROXY.lock().ok().and_then(|g| g.clone());
+    let mut cached = CLIENT.lock().map_err(|_| msg("http client lock"))?;
+    if let Some((p, c)) = cached.as_ref() {
+        if *p == proxy {
+            return Ok(c.clone());
+        }
+    }
     // redirects are followed by hand so a token is never sent to the host a redirect points to
     let mut b = reqwest::blocking::Client::builder()
         .user_agent(concat!("OpenThor-Patcher/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(timeout);
-    if let Some(p) = PROXY.lock().ok().and_then(|g| g.clone()) {
-        b = b.proxy(reqwest::Proxy::all(p)?);
+        .timeout(None);
+    if let Some(p) = &proxy {
+        b = b.proxy(reqwest::Proxy::all(p.clone())?);
     }
-    Ok(b.build()?)
+    let c = b.build()?;
+    *cached = Some((proxy, c.clone()));
+    Ok(c)
 }
 
 /// How long a download may deliver no data at all before the source counts as stalled (the next one is tried).
@@ -92,10 +105,20 @@ const STALL: std::time::Duration = std::time::Duration::from_secs(45);
 
 /// GET with the configured headers for the host, following up to 6 redirects (headers only for hosts that are listed).
 fn send(url: &str, range_from: Option<u64>, timeout: Option<std::time::Duration>) -> Result<reqwest::blocking::Response> {
-    let c = client(timeout)?;
+    send_if_none_match(url, range_from, timeout, None)
+}
+
+fn send_if_none_match(url: &str, range_from: Option<u64>, timeout: Option<std::time::Duration>, etag: Option<&str>) -> Result<reqwest::blocking::Response> {
+    let c = client()?;
     let mut cur = url.to_string();
     for _ in 0..7 {
         let mut req = c.get(&cur);
+        if let Some(t) = timeout {
+            req = req.timeout(t);
+        }
+        if let Some(e) = etag {
+            req = req.header(reqwest::header::IF_NONE_MATCH, e);
+        }
         for (k, v) in auth_for(&cur) {
             req = req.header(k, v);
         }
@@ -156,7 +179,7 @@ fn mega_resolve(url: &str) -> Result<(crate::mega::Link, String, u64)> {
     let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let api = format!("{}/cs?id={seq}", crate::mega::api_base().trim_end_matches('/'));
     let body = serde_json::json!([{ "a": "g", "g": 1, "ssl": 2, "p": link.id }]).to_string();
-    let r = client(Some(std::time::Duration::from_secs(60)))?.post(&api).header("Content-Type", "application/json").body(body).send()?;
+    let r = client()?.post(&api).timeout(std::time::Duration::from_secs(60)).header("Content-Type", "application/json").body(body).send()?;
     if !r.status().is_success() {
         return Err(Error::Net(format!("{url}: MEGA API answered HTTP {}", r.status())));
     }
@@ -170,6 +193,33 @@ fn mega_resolve(url: &str) -> Result<(crate::mega::Link, String, u64)> {
     }
     let g = first["g"].as_str().filter(|g| g.starts_with("http")).ok_or_else(|| msg(format!("{url}: MEGA sent no download address")))?;
     Ok((link, g.to_string(), first["s"].as_u64().unwrap_or(0)))
+}
+
+/// Answer of [`get_bytes_if_changed`].
+pub enum Fetched {
+    /// The server confirmed that the copy with the given validator is current: nothing was transferred.
+    NotModified,
+    /// The content and the server's validator (`ETag`), if it sent one.
+    Body(Vec<u8>, Option<String>),
+}
+
+/// Like [`get_bytes`], but asks the server whether `etag` (from an earlier answer) is still current (`If-None-Match`).
+/// The patch list is ~1 MB for a client with thousands of files and changes rarely, so most starts transfer nothing.
+/// Sources that cannot answer this (a file, MEGA) always return the content.
+pub fn get_bytes_if_changed(url: &str, etag: Option<&str>) -> Result<Fetched> {
+    if file_path(url).is_some() || crate::mega::is_mega(url) {
+        return Ok(Fetched::Body(get_bytes(url)?, None));
+    }
+    let real = resolve(url);
+    let r = send_if_none_match(&real, None, Some(std::time::Duration::from_secs(60)), etag)?;
+    if r.status().as_u16() == 304 && etag.is_some() {
+        return Ok(Fetched::NotModified);
+    }
+    if !r.status().is_success() {
+        return Err(status_err(url, r.status()));
+    }
+    let new_etag = r.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
+    Ok(Fetched::Body(r.bytes()?.to_vec(), new_etag))
 }
 
 pub fn get_bytes(url: &str) -> Result<Vec<u8>> {

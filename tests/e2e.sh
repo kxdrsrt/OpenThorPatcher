@@ -520,6 +520,54 @@ if "$OTP" publish --project "$D/p2.json" > "$D/pub2.log" 2>&1; then fail "a miss
 grep -q "could not be started" "$D/pub2.log" || { cat "$D/pub2.log"; fail "no clear message for a missing og"; }
 ok "OdinGuard hook: a missing og program fails the publish with a clear message"
 
+# ---- the patch list is kept with its ETag: a start without news transfers nothing, a damaged copy is never trusted ----
+D="$W/etag"; M="$D/m"; S="$D/site"; P="$D/p"; mkdir -p "$M" "$P"
+PORT=$((20000 + ($$ + 7) % 20000))
+echo v1 > "$M/a.cfg"
+"$OTP" keygen --out "$D/k" > /dev/null
+"$OTP" init --project "$D/p.json" --server T --client "$M" --site "$S" --base-url "http://127.0.0.1:$PORT/" --seed "$D/k/signing.seed" > /dev/null
+"$OTP" publish --project "$D/p.json" > /dev/null || fail "etag publish 1"
+cat > "$D/srv.py" <<'EOF'
+import http.server, sys, os
+os.chdir(sys.argv[2]); LOG = sys.argv[3]
+class H(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        p = self.translate_path(self.path)
+        if os.path.isfile(p):
+            st = os.stat(p); tag = '"%x-%x"' % (st.st_size, st.st_mtime_ns)
+            if self.headers.get("If-None-Match") == tag:
+                open(LOG, "a").write("304 " + self.path + "\n")
+                self.send_response(304); self.send_header("ETag", tag); self.end_headers(); return
+            open(LOG, "a").write("200 " + self.path + "\n")
+            self.send_response(200); self.send_header("ETag", tag)
+            self.send_header("Content-Length", str(st.st_size)); self.end_headers()
+            self.wfile.write(open(p, "rb").read()); return
+        self.send_response(404); self.end_headers()
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+EOF
+: > "$D/req.log"
+python3 "$D/srv.py" "$PORT" "$S" "$D/req.log" & SRV=$!
+sleep 1
+U="http://127.0.0.1:$PORT"
+"$OTP" patch --url "$U" --client "$P" --pub "$D/k/patcher.pub" > "$D/p1.log" 2>&1 || { kill $SRV; cat "$D/p1.log"; fail "etag first patch"; }
+[ "$(grep -c '^200 /patchlist.json$' "$D/req.log")" = 1 ] || { kill $SRV; cat "$D/req.log"; fail "list requested more than once in one run"; }
+# the first start after a download records the file hashes; from then on a start without news leaves the state alone
+"$OTP" patch --url "$U" --client "$P" --pub "$D/k/patcher.pub" > /dev/null 2>&1 || { kill $SRV; fail "etag warm-up patch"; }
+cp "$P/_patch/state.json" "$D/state.before"
+"$OTP" patch --url "$U" --client "$P" --pub "$D/k/patcher.pub" > "$D/p2.log" 2>&1 || { kill $SRV; cat "$D/p2.log"; fail "etag second patch"; }
+grep -q '^304 /patchlist.json$' "$D/req.log" && [ "$(grep -c '^200 /patchlist.json$' "$D/req.log")" = 1 ] || { kill $SRV; cat "$D/req.log"; fail "second start did not use the cached list"; }
+cmp "$P/_patch/state.json" "$D/state.before" || { kill $SRV; fail "state file changed without news"; }
+# a damaged copy must not be trusted, even when the server says "not modified"
+for f in "$P"/_patch/cache/*.list; do printf 'garbage' > "$f"; done
+"$OTP" patch --url "$U" --client "$P" --pub "$D/k/patcher.pub" > "$D/p3.log" 2>&1 || { kill $SRV; cat "$D/p3.log"; fail "damaged list copy was trusted"; }
+# a new list on the server changes the ETag and arrives
+echo v2 > "$M/a.cfg"; "$OTP" publish --project "$D/p.json" > /dev/null || { kill $SRV; fail "etag publish 2"; }
+"$OTP" patch --url "$U" --client "$P" --pub "$D/k/patcher.pub" > "$D/p4.log" 2>&1 || { kill $SRV; cat "$D/p4.log"; fail "etag patch after publish"; }
+kill $SRV
+grep -q v2 "$P/a.cfg" || fail "the new list did not arrive"
+ok "patch list cache: one request per run, 304 on the next start, state untouched, damaged copy refetched, new list arrives"
+
 # ---- the master client is never patched (an unpublished change there stays) --------------------------------------------
 D="$W/master-guard"; M="$D/m"; S="$D/site"; mkdir -p "$M"
 echo one > "$M/a.cfg"

@@ -3,7 +3,7 @@
 
 use crate::apply::{apply_auto, apply_thor, swap, GrfKey};
 use crate::dataini;
-use crate::fetch::{download, get_bytes, join};
+use crate::fetch::{download, get_bytes, get_bytes_if_changed, join, Fetched};
 use crate::patchlist::{parse_plist_txt, FileEntry, PatchList};
 use crate::providers::is_absolute;
 use crate::{io_err, msg, safe_rel, sha256_file, sign, Error, Result};
@@ -117,7 +117,7 @@ pub enum Event {
     Removed(String),
 }
 
-#[derive(Default, Serialize, Deserialize, Clone)]
+#[derive(Default, Serialize, Deserialize, Clone, PartialEq)]
 struct Applied {
     id: u32,
     sha256: String,
@@ -125,7 +125,7 @@ struct Applied {
     mtime: u64,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize, Clone, PartialEq)]
 struct State {
     targets: BTreeMap<String, Applied>,
     /// size+mtime cache of hashes, so a start without changes reads nothing
@@ -190,10 +190,13 @@ fn size_mtime(p: &Path) -> (u64, u64) {
 }
 
 fn cached_sha(st: &mut State, key: &str, p: &Path, force: bool) -> Result<Option<String>> {
-    if !p.is_file() {
-        return Ok(None);
-    }
-    let (size, mt) = size_mtime(p);
+    // one stat per file: on a network drive or a virus-scanned disk every extra call is noticeable at thousands of files
+    let m = match std::fs::metadata(p) {
+        Ok(m) if m.is_file() => m,
+        _ => return Ok(None),
+    };
+    let size = m.len();
+    let mt = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
     if !force {
         if let Some(h) = st.hashes.get(key) {
             if h.size == size && h.mtime == mt {
@@ -231,8 +234,13 @@ fn load_state(dir: &Path) -> State {
     std::fs::read(patch_dir(dir).join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
+/// The state holds a hash per client file (thousands of entries): compact JSON, written only when something changed.
 fn save_state(dir: &Path, st: &State) -> Result<()> {
-    write_json(&patch_dir(dir).join("state.json"), st)
+    let p = patch_dir(dir).join("state.json");
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).map_err(|e| io_err(d, e))?;
+    }
+    std::fs::write(&p, serde_json::to_vec(st)?).map_err(|e| io_err(&p, e))
 }
 
 fn write_json<T: Serialize>(p: &Path, v: &T) -> Result<()> {
@@ -250,8 +258,8 @@ pub fn save_prefs(dir: &Path, p: &Prefs) -> Result<()> {
     write_json(&patch_dir(dir).join("prefs.json"), p)
 }
 
-fn read_list(cfg: &Config, list_url: &str, need_sig: bool) -> Result<PatchList> {
-    let bytes = get_bytes(list_url)?;
+/// Checks the signature of `bytes` (when the patcher has a key) and parses the list.
+fn verify_list(cfg: &Config, list_url: &str, need_sig: bool, bytes: &[u8]) -> Result<PatchList> {
     if need_sig {
         let sig_url = match (&cfg.sig_url, &cfg.list_url) {
             (Some(u), Some(l)) if l == list_url => u.clone(),
@@ -260,12 +268,61 @@ fn read_list(cfg: &Config, list_url: &str, need_sig: bool) -> Result<PatchList> 
         let sig = get_bytes(&sig_url).map_err(|_| msg("the patch list has no signature but this patcher requires one"))?;
         let sig = String::from_utf8_lossy(&sig).to_string();
         match (&cfg.pub_key_hex, &cfg.pub_key) {
-            (Some(h), _) => sign::verify_hex(h, &bytes, &sig)?,
-            (None, Some(f)) => sign::verify(f, &bytes, &sig)?,
+            (Some(h), _) => sign::verify_hex(h, bytes, &sig)?,
+            (None, Some(f)) => sign::verify(f, bytes, &sig)?,
             _ => {}
         }
     }
-    PatchList::parse(&bytes)
+    PatchList::parse(bytes)
+}
+
+/// Where the last verified copy of the list of `list_url` and its `ETag` are kept (`_patch/cache/`).
+fn list_cache(dir: &Path, list_url: &str) -> PathBuf {
+    patch_dir(dir).join("cache").join(&crate::sha256_bytes(list_url.as_bytes())[..16])
+}
+
+/// Reads and verifies one patch list. The list of a big client is ~1 MB and rarely changes, so a copy is kept next to the
+/// state with the server's `ETag`: the next start asks "still current?" and gets a short "yes" instead of the whole file.
+/// The signature is checked against the copy every time, so a damaged or swapped copy is never trusted; if it does not
+/// verify, the list is fetched again from scratch.
+fn read_list(cfg: &Config, list_url: &str, need_sig: bool) -> Result<PatchList> {
+    let base = list_cache(&cfg.client_dir, list_url);
+    let (list_f, etag_f) = (base.with_extension("list"), base.with_extension("etag"));
+    let cached = std::fs::read_to_string(&etag_f).ok().map(|e| e.trim().to_string()).filter(|e| !e.is_empty()).and_then(|e| std::fs::read(&list_f).ok().map(|b| (e, b)));
+    let (bytes, etag, from_cache) = match get_bytes_if_changed(list_url, cached.as_ref().map(|(e, _)| e.as_str()))? {
+        Fetched::NotModified => {
+            let (e, b) = cached.clone().unwrap_or_default();
+            (b, Some(e), true)
+        }
+        Fetched::Body(b, e) => (b, e, false),
+    };
+    let list = match verify_list(cfg, list_url, need_sig, &bytes) {
+        Ok(l) => l,
+        Err(_) if from_cache => {
+            // the copy does not verify (damaged, or the server replaced the list without changing its validator)
+            let _ = std::fs::remove_file(&etag_f);
+            let fresh = get_bytes(list_url)?;
+            let l = verify_list(cfg, list_url, need_sig, &fresh)?;
+            return Ok(l);
+        }
+        Err(e) => return Err(e),
+    };
+    if !from_cache {
+        match etag {
+            Some(e) if !cfg.client_dir.as_os_str().is_empty() => {
+                if let Some(d) = list_f.parent() {
+                    let _ = std::fs::create_dir_all(d);
+                }
+                if std::fs::write(&list_f, &bytes).is_ok() {
+                    let _ = std::fs::write(&etag_f, e);
+                }
+            }
+            _ => {
+                let _ = std::fs::remove_file(&etag_f);
+            }
+        }
+    }
+    Ok(list)
 }
 
 /// Reads the patch list from every source (`patch_url`/`list_url` and `fallback_urls`), checks the signature, and takes the
@@ -278,8 +335,8 @@ pub fn fetch_list(cfg: &Config) -> Result<PatchList> {
         Some(u) => sources.push((u.clone(), String::new())),
         None => sources.push((join(&cfg.patch_url, "patchlist.json"), cfg.patch_url.clone())),
     }
-    let learned = load_state(&cfg.client_dir).sites;
-    for u in cfg.fallback_urls.iter().chain(learned.iter()) {
+    let mut st = load_state(&cfg.client_dir);
+    for u in cfg.fallback_urls.iter().chain(st.sites.iter()) {
         let key = u.trim_end_matches('/');
         if !key.is_empty() && !sources.iter().any(|(_, f)| f.trim_end_matches('/') == key) {
             sources.push((join(u, "patchlist.json"), u.clone()));
@@ -307,7 +364,6 @@ pub fn fetch_list(cfg: &Config) -> Result<PatchList> {
         let all: Vec<String> = errors.iter().map(|(u, e)| format!("{u}: {e}")).collect();
         return Err(msg(format!("no patch source answered with a valid patch list: {}", all.join(" | "))));
     };
-    let mut st = load_state(&cfg.client_dir);
     let have = st.list_serial;
     if list.serial < have {
         return Err(msg(format!(
@@ -527,6 +583,12 @@ fn remove_paths(cfg: &Config, list: &PatchList, sum: &mut Summary, ev: &mut dyn 
 }
 
 pub fn run(cfg: &Config, ev: &mut dyn FnMut(Event)) -> Result<Summary> {
+    run_with(cfg, None, ev)
+}
+
+/// Like [`run`], with the patch list the caller has just read (a start checks first and would otherwise read it twice).
+/// `None` reads it here; a server without `patchlist.json` is then served as a classic `plist.txt` server.
+pub fn run_with(cfg: &Config, list: Option<PatchList>, ev: &mut dyn FnMut(Event)) -> Result<Summary> {
     cfg.check_cancel()?;
     if is_master(&cfg.client_dir) {
         ev(Event::Info("this is the operator's master client (_patch/master): it is not patched; publish your changes instead".into()));
@@ -535,10 +597,13 @@ pub fn run(cfg: &Config, ev: &mut dyn FnMut(Event)) -> Result<Summary> {
     if let Ok(mut g) = DEAD.lock() {
         g.clear();
     }
-    let list = match fetch_list(cfg) {
-        Ok(l) => l,
-        Err(Error::NotFound(_)) => return run_legacy(cfg, ev),
-        Err(e) => return Err(e),
+    let list = match list {
+        Some(l) => l,
+        None => match fetch_list(cfg) {
+            Ok(l) => l,
+            Err(Error::NotFound(_)) => return run_legacy(cfg, ev),
+            Err(e) => return Err(e),
+        },
     };
     if !list.allow_patching {
         return Err(msg(if list.message.is_empty() { "patching is closed by the server".to_string() } else { list.message.clone() }));
@@ -552,6 +617,7 @@ pub fn run(cfg: &Config, ev: &mut dyn FnMut(Event)) -> Result<Summary> {
         if list.source.is_empty() { String::new() } else { format!(", from {}", list.source) }
     )));
     let mut st = load_state(&cfg.client_dir);
+    let st_loaded = st.clone();
     let mut sum = Summary::default();
     let dl = patch_dir(&cfg.client_dir).join("dl");
     let key_for = |name: &str| GrfKey::from_password(cfg.grf_passwords.get(name).map(|s| s.as_str()));
@@ -660,7 +726,9 @@ pub fn run(cfg: &Config, ev: &mut dyn FnMut(Event)) -> Result<Summary> {
     if !cfg.dry_run {
         st.list_serial = st.list_serial.max(list.serial);
     }
-    save_state(&cfg.client_dir, &st)?;
+    if st != st_loaded {
+        save_state(&cfg.client_dir, &st)?;
+    }
     if !cfg.dry_run {
         sum.data_ini_written = write_data_ini(cfg, &list)?;
         sum.grf_not_accepted = grf_manifest_check(cfg, &list, ev);
