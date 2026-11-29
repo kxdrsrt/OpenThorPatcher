@@ -8,7 +8,7 @@ I18N.add("de", {
   "web": "Webseite",
   "about.title": "Über OpenThor Patcher",
   "about.text": "Ein freier Open-Source-Patcher für Spiele: signierte Updates, parallele Downloads, fortsetzbar, mit Serverstatus und News.",
-  "about.by": "Von",
+  "about.by": "Made by",
   "about.license": "MIT oder Apache-2.0",
   "about.repo": "GitHub-Repository",
   "set.shortcut": "Desktop-Verknüpfung",
