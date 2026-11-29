@@ -431,7 +431,7 @@ echo "custom 1" > "$M/csrc/data/c1.txt"; "$TK" build -o "$M/cdata.grf" "$M/csrc"
 echo "music" > "$M/BGM/01.mp3"; head -c 100000 /dev/urandom > "$M/data.grf"
 "$OTP" keygen --out "$D/keys" > /dev/null
 cat > "$D/project.json" <<EOF
-{"server":"OwnGrfRO","client":"$M","site":"$S","base_urls":["file://$S"],"signing_seed":"$D/keys/signing.seed",
+{"server":"OwnGrfRO","client":"$M","site":"$S","base_urls":["file://$S"],"signing_seed":"$D/keys/signing.seed","full":true,
  "thor":["cdata.grf"],"sync":["BGM/01.mp3"],"package_only":["data.grf"],
  "data_ini":{"order":["cdata.grf","data.grf"]}}
 EOF
@@ -445,6 +445,15 @@ P="$D/player"; mkdir -p "$P"; (cd "$P" && unzip -q "$D/small.zip") || fail "pack
 "$OTP" patch --url "file://$S" --client "$P" --pub "$D/keys/patcher.pub" | grep -q "0 file(s), 0 patch(es)" || fail "package_only: the patcher wanted data.grf"
 [ ! -e "$P/data.grf" ] || fail "package_only: the patcher fetched data.grf"
 for z in small full; do unzip -p "$D/$z.zip" DATA.INI | tr -d '\r' | tr '\n' ' ' | grep -q "^\[Data\] 0=cdata.grf 1=data.grf $" || fail "package $z: DATA.INI missing or wrong"; done
+# a new player with an EMPTY folder: everything comes from the site, the patched GRF as the full copy
+# (the site keeps a full copy once the GRF has a patch)
+echo "custom 2" > "$M/csrc/data/c2.txt"; "$TK" build -o "$M/cdata.grf" "$M/csrc" >/dev/null
+"$OTP" publish --project "$D/project.json" > /dev/null || fail "empty folder: second publish"
+E="$D/empty"; mkdir -p "$E"
+"$OTP" patch --url "file://$S" --client "$E" --pub "$D/keys/patcher.pub" > "$D/empty.log" 2>&1 || { cat "$D/empty.log"; fail "empty folder: patch failed"; }
+cmp "$M/cdata.grf" "$E/cdata.grf" && cmp "$M/BGM/01.mp3" "$E/BGM/01.mp3" || fail "empty folder: client not complete"
+tr -d '\r' < "$E/DATA.INI" | tr '\n' ' ' | grep -q "^\[Data\] 0=cdata.grf 1=data.grf $" || fail "empty folder: DATA.INI wrong"
+"$OTP" patch --url "file://$S" --client "$E" --pub "$D/keys/patcher.pub" | grep -q "0 file(s), 0 patch(es)" || fail "empty folder: second run not a no-op"
 ok "package_only: data.grf not in the patch list, small package without it, --full with it, patcher leaves it alone"
 
 # ---- upload (rclone to two places, gh release for the package), patch list last --------------------------------------

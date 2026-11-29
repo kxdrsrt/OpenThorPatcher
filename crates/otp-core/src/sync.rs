@@ -815,14 +815,20 @@ pub fn run_with(
         cfg.check_cancel()?;
         let grf = cfg.client_dir.join(safe_rel(name)?);
         let key = key_for(name)?;
-        if !grf.is_file() {
+        // a new player with an empty folder: the full copy the server keeps for repairs installs the GRF
+        let missing = !grf.is_file();
+        if missing && target.full.is_none() {
             return Err(msg(format!(
-                "{name} is missing in the client folder; install the client package first"
+                "{name} is missing in the client folder and the server offers no full copy; install the client package first"
             )));
         }
-        let local_sha =
-            cached_sha(&mut st, &format!("grf:{name}"), &grf, cfg.force_check)?.unwrap_or_default();
+        let local_sha = if missing {
+            String::new()
+        } else {
+            cached_sha(&mut st, &format!("grf:{name}"), &grf, cfg.force_check)?.unwrap_or_default()
+        };
         let current = match st.targets.get(name) {
+            _ if missing => None,
             Some(a) if a.sha256 == local_sha => Some(a.id),
             _ if local_sha.eq_ignore_ascii_case(&target.baseline_sha256) => Some(0),
             _ if !target.current_sha256.is_empty()
@@ -841,9 +847,12 @@ pub fn run_with(
                         "{name} does not match any published version and the server offers no full copy; reinstall the client package"
                     )));
                 };
-                ev(Event::Info(format!(
-                    "{name} is not a published version, restoring the full copy"
-                )));
+                ev(Event::Info(if missing {
+                    format!("{name} is missing, installing the full copy")
+                } else {
+                    format!("{name} is not a published version, restoring the full copy")
+                }));
+                // counted as work to do, so the patcher's check does not call a client without it up to date
                 sum.repaired.push(name.clone());
                 if cfg.dry_run {
                     continue;
