@@ -78,6 +78,9 @@ client*) puts the master's copy in (full client). BurningRO ships both packages 
 "package_only": ["data.grf"]
 ```
 
+The package also carries a `DATA.INI` with the load order from the patch list (`data_ini`, optional packs at their
+defaults), so a game started before the patcher ever ran does not invent its own (which would miss `cdata.grf` & co.).
+
 A new player unpacks the package and starts the patcher; it sees that `data.grf` is missing, downloads it from the first
 link that works (checked by its SHA-256) and is done. `otp package` refuses to pack a master that changed since the last
 publish, so the package always matches the list; a player who installs an older package just gets the patches since then.

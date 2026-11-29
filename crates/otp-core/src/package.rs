@@ -204,6 +204,7 @@ pub fn package(p: &Project, o: &Options, log: &mut dyn FnMut(&str)) -> Result<Re
         .filter(|r| {
             !lower.contains(&r.to_ascii_lowercase())
                 && !r.eq_ignore_ascii_case("patcher.json")
+                && !(list.data_ini.is_some() && r.eq_ignore_ascii_case("DATA.INI"))
                 && !r.to_ascii_lowercase().starts_with("openthor")
         })
         .collect();
@@ -269,6 +270,17 @@ pub fn package(p: &Project, o: &Options, log: &mut dyn FnMut(&str)) -> Result<Re
     }
     if let Some(j) = &o.patcher_json {
         add(&mut z, "patcher.json", None, Some(j.as_bytes()))?;
+        count += 1;
+    }
+    // the GRF load order the patcher would write for a new player (optional packs at their defaults), so a game started
+    // before the patcher ever ran does not make up its own DATA.INI
+    if let Some(di) = &list.data_ini {
+        let order = crate::dataini::plan(&di.order, &di.packs, &Default::default(), &[]);
+        let tmp_ini = o.out.with_extension("data.ini.tmp");
+        crate::dataini::write(&tmp_ini, &order)?;
+        let bytes = std::fs::read(&tmp_ini).map_err(|e| io_err(&tmp_ini, e))?;
+        let _ = std::fs::remove_file(&tmp_ini);
+        add(&mut z, "DATA.INI", None, Some(&bytes))?;
         count += 1;
     }
     let w = z.finish().map_err(zerr)?;
