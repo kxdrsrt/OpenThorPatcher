@@ -97,3 +97,18 @@ dialog form { padding: 16px 18px 18px; }
 dialog header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 dialog h3 { margin-top: 18px; }
 @media (prefers-reduced-motion: reduce) { .state.busy .ic, .progress.indeterminate i { animation: none; } }
+
+/* first-start assistant */
+.kind { display: grid; gap: 10px; }
+.kind-card { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line, rgba(255,255,255,.14)); border-radius: 10px; cursor: pointer; }
+.kind-card:has(input:checked) { border-color: var(--accent, #ff8a1f); background: rgba(255, 138, 31, .08); }
+.kind-card input { margin-top: 4px; }
+.kind-card em { display: block; font-style: normal; opacity: .75; font-size: 13px; margin-top: 2px; }
+.kind-card small { opacity: .7; margin-left: 6px; }
+.items { display: grid; gap: 8px; }
+.items:empty { display: none; }
+.item-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.item-row select { max-width: 55%; }
+.content-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.content-row small { opacity: .7; display: block; }
+#setup[data-mode="offer"] #setup-dir-row, #setup[data-mode="offer"] #setup-kind, #setup[data-mode="offer"] #setup-shortcut-row { display: none; }

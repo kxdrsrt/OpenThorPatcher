@@ -46,6 +46,13 @@ pub struct PatchList {
     #[serde(default)]
     pub files: Vec<FileEntry>,
     /// Big GRFs that are patched entry by entry with Thor patches.
+    /// Big files the patcher only offers (`data.grf`): downloaded once when the player asks for them, then never checked,
+    /// patched or repaired. Older patchers ignore the list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offered: Vec<FileEntry>,
+    /// Optional file groups (music) the player can switch off, see [`FileGroup`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<FileGroup>,
     #[serde(default)]
     pub targets: BTreeMap<String, Target>,
     /// Thor patches in the order they must be applied (ids grow).
@@ -186,7 +193,7 @@ pub struct Pack {
     pub locked: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct FileEntry {
     /// Path inside the client folder, `/` separated.
     pub path: String,
@@ -199,6 +206,40 @@ pub struct FileEntry {
     /// in a GitHub release). Older patchers ignore them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirrors: Vec<String>,
+    /// The optional group the file belongs to (`music`); empty = always part of the client. Files of a group the player
+    /// switched off are not downloaded or repaired.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
+}
+
+/// Optional content the player can switch on or off (music): files are matched by `paths` (`BGM/*` = everything below
+/// the folder, or one file) and carry the group's id in the patch list.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct FileGroup {
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    /// The title in other languages (`{"de": "Musik"}`); `title` is the fallback.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub titles: std::collections::BTreeMap<String, String>,
+    /// Switched on for a player who never chose (and for patchers that do not know groups).
+    #[serde(default)]
+    pub default: bool,
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
+impl FileGroup {
+    pub fn matches(&self, rel: &str) -> bool {
+        let rel = rel.replace('\\', "/").to_ascii_lowercase();
+        self.paths.iter().any(|p| {
+            let p = p.replace('\\', "/").to_ascii_lowercase();
+            match p.strip_suffix("/*") {
+                Some(dir) => rel.starts_with(&format!("{dir}/")),
+                None => rel == p,
+            }
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

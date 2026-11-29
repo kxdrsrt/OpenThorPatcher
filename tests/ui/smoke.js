@@ -94,6 +94,17 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   d.querySelector("#site-list .item button").click(); await sleep(30);
   ok(d.querySelectorAll("#site-list .item").length === 0, "maker: the address can be removed again");
 
+  // optional groups (music) and offered files
+  d.querySelector("nav button[data-tab=players]").click(); await sleep(30);
+  ok(d.querySelectorAll("#groups tbody tr.empty-row").length === 1, "maker: no optional groups at first");
+  d.getElementById("btn-group-add").click(); await sleep(30);
+  ok(d.querySelectorAll("#groups tbody tr:not(.empty-row)").length === 1 && d.querySelector("#groups textarea").value === "BGM/*", "maker: a group is added with the music preset");
+  d.querySelector("#groups input[aria-label='Group title (Deutsch)']").value = "Musik"; d.querySelector("#groups input[aria-label='Group title (Deutsch)']").dispatchEvent(new w.Event("input"));
+  d.querySelector("#groups textarea").value = "BGM/*\nextra/song.mp3"; d.querySelector("#groups textarea").dispatchEvent(new w.Event("input")); await sleep(500);
+  const lastSaved = saved[saved.length - 1];
+  ok(lastSaved && lastSaved.groups && lastSaved.groups[0].titles.de === "Musik" && lastSaved.groups[0].paths.join("|") === "BGM/*|extra/song.mp3", "maker: the group is saved with title and paths");
+  d.querySelector("nav button[data-tab=files]").click(); await sleep(30);
+  ok([...d.querySelectorAll("#files input[type=radio]")].some((r) => r.value === "offered"), "maker: the file list has the mode 'Offered once'");
   // key backup: one password-protected file, "not backed up" until it was done
   d.querySelector("nav button[data-tab=project]").click(); await sleep(30);
   const dlg = d.getElementById("keys-dlg"), go = () => d.getElementById("keys-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
@@ -114,8 +125,8 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   ok(w.errors.length === 0, "maker: no script errors " + w.errors.join(";"));
   // ---- patcher
   const mkp = (summary, extra = {}) => (w) => ({
-    core: { invoke: async (c, a) => { switch (c) {
-      case "init": return { name: "TestRO", client_dir: "/c", auto_update: false, keep_backup: true, error: null, version: "0.1.0", language: extra.language || "auto" };
+    core: { invoke: async (c, a) => { (w.calls = w.calls || []).push([c, a]); switch (c) {
+      case "init": return Object.assign({ name: "TestRO", client_dir: "/c", auto_update: false, keep_backup: true, error: null, version: "0.1.0", language: extra.language || "auto" }, extra.init || {});
       case "get_locales": return extra.locales || {};
       case "set_settings": w.savedLang = a.language; return null;
       case "get_theme": return null;
@@ -124,6 +135,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
       case "open_url": w.opened = (w.opened || []).concat(a.url); return null;
       case "check": return Object.assign({ server: "TestRO", notice: "Welcome!", news: [{ date: "2026-11-25", title: "Hello <b>", body: "Para one\n\n- item **bold**\n- [link](https://x.y/z)" }], changelog: [{ date: "2026-11-25", version: "Patch 3", title: "T", items: ["one", "two"] }], website: "https://burning.example", links: [{ title: "Discord", url: "https://discord.gg/x" }, { title: "bad", url: "javascript:alert(1)" }], news_url: "", has_status: true, open: true, message: "", packs: [{ id: "comp", title: "Competitive", on: true, locked: false }], can_play: true, can_setup: true, summary }, extra);
       case "patch": return summary;
+      case "get_offered": case "set_group": case "set_own": case "install_to": case "create_shortcut": case "finish_setup": return null;
       case "play": w.plays = (w.plays || 0) + 1; if (w.playErr) throw w.playErr; return null;
       default: return null; } } },
     dialog: { open: async () => "/c2" }, event: { listen: async () => () => {} },
@@ -163,6 +175,45 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   w = await mk("patcher", mkp({ files_updated: [], patches_applied: [], repaired: [], removed: [] }, { open: false, message: "Maintenance" }));
   await sleep(150); d = w.document;
   ok(d.getElementById("state-title").textContent === "Patching is closed", "patcher: maintenance");
+  // ---- optional content, the missing data.grf and the first-start assistant
+  const clean = { files_updated: [], patches_applied: [], repaired: [], removed: [] };
+  const music = { id: "music", title: "Music", titles: { de: "Musik" }, on: true, size: 4.6e8, files: 232 };
+  w = await mk("patcher", mkp(clean, { groups: [music], offered: [{ path: "data.grf", size: 2.4e9, present: true, own: false }] }));
+  await sleep(150); d = w.document;
+  ok(d.querySelectorAll("#content .switch-row").length === 1 && d.querySelectorAll("#content .content-row").length === 1 && !d.getElementById("setup").hasAttribute("open"), "patcher: content in the settings (music switch, data.grf row), no question when everything is there");
+  d.querySelector("#content input").checked = false; d.querySelector("#content input").dispatchEvent(new w.Event("change")); await sleep(30);
+  ok(w.calls.some((c) => c[0] === "set_group" && c[1].id === "music" && c[1].on === false), "patcher: the music switch calls set_group");
+  w = await mk("patcher", mkp(clean, { groups: [music], offered: [{ path: "data.grf", size: 2.4e9, present: false, own: false }] }));
+  await sleep(150); d = w.document;
+  ok(d.getElementById("setup").hasAttribute("open") && d.getElementById("setup").dataset.mode === "offer" && d.getElementById("setup-title").textContent === "data.grf is missing", "patcher: a missing data.grf is asked for");
+  ok(d.querySelectorAll("#setup-items [data-offered]").length === 1 && d.querySelectorAll("#setup-items [data-group]").length === 0, "patcher: only the missing file is offered, not the music");
+  d.getElementById("btn-play").click(); await sleep(30);
+  ok(!w.calls.some((c) => c[0] === "play") && d.getElementById("toast").textContent.includes("data.grf is missing"), "patcher: Play is refused while data.grf is missing");
+  d.getElementById("setup-go").click(); await sleep(80);
+  ok(w.calls.some((c) => c[0] === "get_offered" && c[1].path === "data.grf") && !d.getElementById("setup").hasAttribute("open"), "patcher: 'download ours' fetches it");
+  w = await mk("patcher", mkp(clean, { groups: [music], offered: [{ path: "data.grf", size: 2.4e9, present: false, own: false }] }));
+  await sleep(150); d = w.document;
+  d.querySelector("#setup-items select").value = "own"; d.getElementById("setup-go").click(); await sleep(80);
+  ok(w.calls.some((c) => c[0] === "set_own" && c[1].path === "data.grf" && c[1].own === true) && !w.calls.some((c) => c[0] === "get_offered"), "patcher: 'I have my own' downloads nothing and is remembered");
+  const first = { init: { first_run: true, default_dir: "/def", program_dir: "/c" }, groups: [music], offered: [{ path: "data.grf", size: 2.4e9, present: false, own: false }] };
+  w = await mk("patcher", mkp(clean, first));
+  await sleep(150); d = w.document;
+  ok(d.getElementById("setup").hasAttribute("open") && d.getElementById("setup").dataset.mode === "first" && d.getElementById("setup-dir").value === "/def", "patcher: a new player gets the assistant with the suggested folder");
+  ok(d.querySelector('#setup-kind input[value=full]').checked && d.querySelector("#setup-items [data-group]").checked && d.querySelector("#setup-items select").value === "download", "patcher: full client is the default");
+  const sm = d.querySelector('#setup-kind input[value=small]'); sm.checked = true; sm.dispatchEvent(new w.Event("change"));
+  ok(!d.querySelector("#setup-items [data-group]").checked && d.querySelector("#setup-items select").value === "own", "patcher: small client = no music, own data.grf");
+  d.getElementById("setup-go").click(); await sleep(80);
+  const inst = w.calls.find((c) => c[0] === "install_to");
+  ok(inst && inst[1].dir === "/def" && inst[1].pending.groups.music === false && inst[1].pending.own[0] === "data.grf" && inst[1].pending.download.length === 0 && inst[1].pending.shortcut === true, "patcher: another folder = the program moves there with the choices");
+  w = await mk("patcher", mkp(clean, Object.assign({}, first, { init: { first_run: true, default_dir: "/c", program_dir: "/c" } })));
+  await sleep(150); d = w.document;
+  d.getElementById("setup-go").click(); await sleep(150);
+  const seq = w.calls.map((c) => c[0]).filter((n) => ["set_group", "set_own", "patch", "get_offered", "create_shortcut", "finish_setup", "install_to"].includes(n)).join(",");
+  ok(seq === "set_group,set_own,patch,get_offered,create_shortcut,finish_setup", "patcher: the same folder = choices carried out in order (" + seq + ")");
+  w = await mk("patcher", mkp(clean, { init: { pending: { groups: { music: false }, own: ["data.grf"], download: [], shortcut: true } }, groups: [music], offered: [{ path: "data.grf", size: 2.4e9, present: false, own: false }] }));
+  await sleep(200); d = w.document;
+  const seq2 = w.calls.map((c) => c[0]).filter((n) => ["set_group", "set_own", "patch", "get_offered", "create_shortcut", "finish_setup"].includes(n)).join(",");
+  ok(seq2 === "set_group,set_own,patch,create_shortcut,finish_setup" && !d.getElementById("setup").hasAttribute("open"), "patcher: after the move the pending choices run by themselves (" + seq2 + ")");
   // ---- languages
   const deNews = [{ date: "2026-11-26", title: "Hallo", body: "Deutsch", lang: "de" }, { date: "2026-11-26", title: "Hello", body: "English", lang: "en" }, { date: "2026-11-25", title: "Both", body: "für alle" }];
   w = await mk("patcher", mkp({ files_updated: [], patches_applied: [], repaired: [], removed: [] }, { language: "de", news: deNews, changelog: [{ date: "x", items: ["eins"], lang: "de" }, { date: "x", items: ["one"], lang: "en" }], packs: [{ id: "comp", title: "Competitive", titles: { de: "Darkworld-Karten" }, on: false, locked: false }] }));

@@ -211,6 +211,7 @@ function showChecked() {
   else state("warn", t("state.updates"), need(checked.summary), "update");
   buttons();
   renderPacks();
+  renderContent();
 }
 
 async function check(force = false) {
@@ -262,6 +263,151 @@ async function patch(force = false) {
   } finally { patching = false; }
   await check(false);
 }
+
+/* ---- optional content: file groups (music) and files the server only offers (data.grf) ---- */
+function renderContent() {
+  const root = $("#content");
+  const groups = checked?.groups || [], offered = checked?.offered || [];
+  $("#content-title").hidden = root.hidden = !(groups.length || offered.length);
+  root.innerHTML = "";
+  groups.forEach((g) => {
+    const title = I18N.local(g.titles, g.title);
+    const l = document.createElement("label");
+    l.className = "switch-row";
+    l.innerHTML = `<span>${esc(title)}<small>${esc(human(g.size))}</small></span><span class="switch"><input type="checkbox" ${g.on ? "checked" : ""}><i></i></span>`;
+    l.querySelector("input").addEventListener("change", async (e) => {
+      try { await invoke("set_group", { id: g.id, on: e.target.checked }); g.on = e.target.checked; toast(t(e.target.checked ? "content.on" : "content.off", { title })); await check(false); }
+      catch (err) { e.target.checked = !e.target.checked; toast(I18N.err(err), "bad"); }
+    });
+    root.appendChild(l);
+  });
+  offered.forEach((o) => {
+    const d = document.createElement("div");
+    d.className = "content-row";
+    d.innerHTML = `<span><b>${esc(o.path)}</b><small>${esc(o.present ? t("content.present") : o.own ? t("content.own") : t("content.missing"))} · ${esc(human(o.size))}</small></span>`;
+    if (!o.present) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn";
+      b.textContent = t("content.download");
+      b.onclick = async () => { $("#dlg").close(); await invoke("set_own", { path: o.path, own: false }); await downloadOffered(o.path); };
+      d.appendChild(b);
+    }
+    root.appendChild(d);
+  });
+}
+
+async function downloadOffered(path) {
+  patching = true;
+  multi = false;
+  $("#log").textContent = "";
+  state("busy", t("state.updating"), path, "update");
+  bar(0, 0);
+  buttons();
+  let ok = false;
+  try { await invoke("get_offered", { path }); ok = true; toast(t("toast.updated")); }
+  catch (e) {
+    const m = String(e);
+    if (m === "cancelled") toast(t("toast.cancelled"), "warn");
+    else { toast(I18N.err(m), "bad"); log(t("log.error", { e: m })); }
+  } finally { patching = false; }
+  await check(false);
+  return ok;
+}
+
+/* ---- the first-start assistant (folder, small or full client, shortcut) and the question for a missing data.grf ---- */
+let setupMode = "first";
+const samePath = (a, b) => String(a).replace(/[\\/]+$/, "").toLowerCase() === String(b).replace(/[\\/]+$/, "").toLowerCase();
+
+function setupItems() {
+  const root = $("#setup-items");
+  root.innerHTML = "";
+  for (const g of checked?.groups || []) {
+    const l = document.createElement("label");
+    l.className = "switch-row";
+    l.innerHTML = `<span>${esc(I18N.local(g.titles, g.title))}<small> ${esc(human(g.size))}</small></span><span class="switch"><input type="checkbox" data-group="${esc(g.id)}" ${g.on ? "checked" : ""}><i></i></span>`;
+    if (setupMode === "first") root.appendChild(l);
+  }
+  for (const o of checked?.offered || []) {
+    if (setupMode === "offer" && (o.present || o.own)) continue;
+    const d = document.createElement("div");
+    d.className = "item-row";
+    d.innerHTML = `<span><b>${esc(o.path)}</b></span><select data-offered="${esc(o.path)}" aria-label="${esc(o.path)}"><option value="download">${esc(t("setup.offered.get", { size: human(o.size) }))}</option><option value="own" ${o.own ? "selected" : ""}>${esc(t("setup.offered.own"))}</option></select>`;
+    root.appendChild(d);
+  }
+}
+
+function setKind(kind) {
+  const full = kind === "full";
+  document.querySelectorAll("#setup-items [data-group]").forEach((c) => (c.checked = full));
+  document.querySelectorAll("#setup-items [data-offered]").forEach((s) => (s.value = full ? "download" : "own"));
+}
+
+function openSetup(mode) {
+  setupMode = mode;
+  const d = $("#setup");
+  d.dataset.mode = mode;
+  setupItems();
+  if (mode === "first") {
+    $("#setup-title").textContent = t("setup.title");
+    $("#setup-intro").textContent = t("setup.intro");
+    $("#setup-dir").value = info.default_dir || info.client_dir;
+    $("#setup-go").textContent = t("setup.go");
+    $("#setup-later").hidden = true;
+    document.querySelector('#setup-kind input[value="full"]').checked = true;
+    setKind("full");
+  } else {
+    const miss = (checked?.offered || []).filter((o) => !o.present && !o.own).map((o) => o.path).join(", ");
+    $("#setup-title").textContent = t("setup.offer.title", { file: miss });
+    $("#setup-intro").textContent = t("setup.offer.text");
+    $("#setup-go").textContent = t("setup.continue");
+    $("#setup-later").hidden = false;
+  }
+  $("#scrim").hidden = false;
+  d.showModal();
+}
+
+function setupChoices() {
+  const groups = {}, own = [], download = [];
+  document.querySelectorAll("#setup-items [data-group]").forEach((c) => (groups[c.dataset.group] = c.checked));
+  document.querySelectorAll("#setup-items [data-offered]").forEach((s) => (s.value === "own" ? own : download).push(s.dataset.offered));
+  return { groups, own, download, shortcut: setupMode === "first" && $("#setup-shortcut").checked };
+}
+
+/* Carries out the assistant's choices: file groups, own files, the update itself, offered downloads, the shortcut. */
+async function applySetup(ch) {
+  try {
+    for (const [id, on] of Object.entries(ch.groups || {})) await invoke("set_group", { id, on });
+    for (const f of ch.own || []) await invoke("set_own", { path: f, own: true });
+    for (const f of ch.download || []) await invoke("set_own", { path: f, own: false });
+  } catch (e) { toast(I18N.err(e), "bad"); }
+  await patch(false);
+  for (const f of ch.download || []) if (!await downloadOffered(f)) break;
+  if (ch.shortcut) { try { await invoke("create_shortcut"); toast(t("toast.shortcut")); } catch (e) { toast(I18N.err(e), "bad"); } }
+  await invoke("finish_setup").catch(() => {});
+}
+
+function maybeOffer(c) {
+  if (c && (c.offered || []).some((o) => !o.present && !o.own)) openSetup("offer");
+}
+
+$("#setup-pick").onclick = async () => { const d = await T.dialog.open({ directory: true, title: t("set.dir") }); if (d) $("#setup-dir").value = d; };
+document.querySelectorAll('#setup-kind input[name="kind"]').forEach((r) => r.addEventListener("change", () => setKind(r.value)));
+$("#setup").addEventListener("cancel", (e) => { if (setupMode === "first") e.preventDefault(); });
+$("#setup").addEventListener("close", () => { $("#scrim").hidden = true; });
+$("#setup-later").onclick = () => $("#setup").close();
+$("#setup-go").onclick = async () => {
+  const ch = setupChoices();
+  $("#setup").close();
+  if (setupMode === "offer") { await applySetup({ ...ch, groups: {}, shortcut: false }); return; }
+  const dir = $("#setup-dir").value;
+  if (dir && !samePath(dir, info.client_dir)) {
+    state("busy", t("setup.installing"), dir, "update");
+    try { await invoke("install_to", { dir, pending: ch }); }
+    catch (e) { toast(I18N.err(e), "bad"); log(t("log.error", { e: String(e) })); openSetup("first"); }
+    return; // the program restarts from the new folder and carries the choices out
+  }
+  await applySetup(ch);
+};
 
 function renderPacks() {
   const root = $("#packs");
@@ -381,6 +527,8 @@ document.addEventListener("click", (e) => {
 /* Play: pending updates are installed first; a second click while the game starts does nothing. */
 $("#btn-play").onclick = async () => {
   if (patching || $("#btn-play").disabled) return;
+  const missing = (checked?.offered || []).find((o) => !o.present);
+  if (missing) { toast(t("play.nodata", { file: missing.path }), "warn"); return; }
   if (checked && checked.open && !upToDate(checked.summary)) {
     await patch(false);
     if (!checked || !upToDate(checked.summary)) { toast(t("toast.notReady"), "warn"); return; }
@@ -422,5 +570,8 @@ setInterval(() => { if (!patching) { refreshServers(); refreshOnline(); } }, 300
   if (info.error) { state("bad", t("state.unconfigured"), I18N.err(info.error), "error"); idle(); buttons(); return; }
   const c = await check(false);
   if (c && c.update && await selfUpdate()) return;
-  if (c && c.open && !upToDate(c.summary) && info.auto_update) patch(false);
+  if (c && info.pending) { await applySetup(info.pending); return; }
+  if (c && info.first_run) { openSetup("first"); return; }
+  if (c && c.open && !upToDate(c.summary) && info.auto_update) await patch(false);
+  maybeOffer(checked);
 })();

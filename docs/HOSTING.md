@@ -78,6 +78,22 @@ client*) puts the master's copy in (full client). BurningRO ships both packages 
 "package_only": ["data.grf"]
 ```
 
+**Better for most servers: offered once (0.7.0).** List the file under `offered` instead (Patch Maker, file list: *Offered
+once*, with its download links; `otp upload --external` uploads it):
+
+```json
+"offered": { "data.grf": ["https://patch.example.com/base/data.grf"] },
+"groups": [ { "id": "music", "title": "Music", "titles": { "de": "Musik" }, "default": true, "paths": ["BGM/*"] } ]
+```
+
+The patcher's **first-start assistant** (a new player with an empty folder) asks where to install (default
+`%LOCALAPPDATA%\<server>`, no admin rights; the program copies itself and `patcher.json` there and restarts from it),
+*Full client* (all groups and the offered files) or *Small client* (no groups, the player brings his own `data.grf`), and
+whether to create the desktop shortcut. Later a missing offered file is asked for once, the settings list groups and offered
+files, and *Play* is refused while an offered file is missing. So the website needs **one** download: the patcher
+(`openthor.exe` + `patcher.json`, about 14 MB). `otp patch --with data.grf` / `--group music=off` do the same on the command
+line. The packages stay possible: `otp package` leaves groups and offered files out, `--full` puts them in.
+
 The package also carries a `DATA.INI` with the load order from the patch list (`data_ini`, optional packs at their
 defaults), so a game started before the patcher ever ran does not invent its own (which would miss `cdata.grf` & co.).
 

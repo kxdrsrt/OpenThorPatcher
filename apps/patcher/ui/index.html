@@ -106,9 +106,27 @@
         <label class="fld"><span data-i18n="set.language">Language</span><select id="s-lang"></select></label>
         <div class="fld wide"><span data-i18n="set.shortcut">Desktop shortcut</span><button id="s-shortcut" type="button" class="btn"><svg class="ic"><use href="#i-play"/></svg><span data-i18n="set.shortcut.make">Create shortcut</span></button></div>
       </div>
+      <h3 id="content-title" data-i18n="content.title">Content</h3>
+      <div id="content" class="card form"></div>
       <h3 id="packs-title" data-i18n="set.options">Options</h3>
       <div id="packs" class="card form"></div>
       <div class="row"><button class="btn primary" id="s-save" value="save" data-i18n="set.done">Done</button></div>
+    </form>
+  </dialog>
+  <dialog id="setup" aria-labelledby="setup-title">
+    <form method="dialog" id="setup-form">
+      <header><h2 id="setup-title" data-i18n="setup.title">Set up</h2></header>
+      <div class="card form">
+        <p id="setup-intro" data-i18n="setup.intro">Choose where to install the game and what to download.</p>
+        <label class="fld wide" id="setup-dir-row"><span data-i18n="set.dir">Client folder</span><span class="inline"><input id="setup-dir" readonly><button id="setup-pick" type="button" class="btn icon" title="Choose folder" aria-label="Choose folder" data-i18n-title="set.pick" data-i18n-aria="set.pick"><svg class="ic"><use href="#i-open"/></svg></button></span></label>
+        <div id="setup-kind" class="kind" role="radiogroup" aria-labelledby="setup-title">
+          <label class="kind-card"><input type="radio" name="kind" value="full" checked><span><b data-i18n="setup.full">Full client</b> <small id="setup-full-size"></small><em data-i18n="setup.full.text">Everything: music and our optimized data.grf. Recommended.</em></span></label>
+          <label class="kind-card"><input type="radio" name="kind" value="small"><span><b data-i18n="setup.small">Small client</b> <small id="setup-small-size"></small><em data-i18n="setup.small.text">Without music and without data.grf: you need your own data.grf in the folder, full compatibility is not guaranteed with another one.</em></span></label>
+        </div>
+        <div id="setup-items" class="items"></div>
+        <label class="switch-row" id="setup-shortcut-row"><span data-i18n="setup.shortcut">Create a desktop shortcut</span><span class="switch"><input type="checkbox" id="setup-shortcut" checked><i></i></span></label>
+      </div>
+      <div class="row"><button class="btn primary" id="setup-go" type="button" data-i18n="setup.go">Install</button><button class="btn" id="setup-later" type="button" hidden data-i18n="setup.later">Not now</button></div>
     </form>
   </dialog>
   <dialog id="about" aria-labelledby="about-title">

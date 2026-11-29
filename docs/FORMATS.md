@@ -78,6 +78,13 @@ written by the project's `external` map; those files are never copied into the s
 `otp package` ships that version, so a fresh install starts there instead of at the baseline. `sync` entries ending in
 `/*` (project file only) mean every file below that folder.
 
+`offered` and `groups` (0.7.0): `offered` lists big files the patcher only **offers** (`data.grf`: `path`, `size`, `sha256`,
+`url`, `mirrors`, like an external file). The patcher downloads one only when the player asks, checks it once, and
+never checks, patches or repairs it afterwards (a player's own copy stays his own). `groups` are optional content
+(`id`, `title`, `titles`, `default`, `paths`): files below a group's `paths` carry `files[].group` (0.7.0); a player who
+switched the group off (music) is not sent them, and a group file already in the folder is left alone. The player's choices
+live in `_patch/prefs.json` (`groups`). Older patchers ignore all three fields.
+
 `patcher` (0.2.0) offers a newer patcher program per platform (`windows-x64`, `windows-arm64`, `macos-arm64`,
 `macos-x64`, `linux-x64`): a patcher with a public key and an older version downloads it (SHA-256 checked), renames
 itself to `<name>.old`, puts the new file in its place and restarts with `--updated-to <version>`; the new process deletes

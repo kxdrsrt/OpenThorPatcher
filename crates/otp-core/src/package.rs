@@ -169,7 +169,7 @@ pub fn package(p: &Project, o: &Options, log: &mut dyn FnMut(&str)) -> Result<Re
     let mut left_out = Vec::new();
     let mut managed: Vec<String> = Vec::new();
     for f in &list.files {
-        if p.external.contains_key(&f.path) && !o.include_external {
+        if (p.external.contains_key(&f.path) || !f.group.is_empty()) && !o.include_external {
             left_out.push(f.path.clone());
         } else if !(list
             .patcher
@@ -180,7 +180,7 @@ pub fn package(p: &Project, o: &Options, log: &mut dyn FnMut(&str)) -> Result<Re
         }
     }
     managed.extend(list.targets.keys().cloned());
-    for rel in p.package_only.iter().map(|r| r.replace('\\', "/")) {
+    for rel in p.package_only.iter().chain(p.offered.keys()).map(|r| r.replace('\\', "/")) {
         if o.include_external {
             if !p.client.join(&rel).is_file() {
                 return Err(msg(format!("package-only file {rel} is not in the master client")));

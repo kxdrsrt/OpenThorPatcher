@@ -80,6 +80,15 @@ struct Settings {
     /// Close the patcher once the game has started (default: yes).
     #[serde(default)]
     close_after_play: Option<bool>,
+    /// Files the player brings himself (`data.grf`): the patcher does not offer them again.
+    #[serde(default)]
+    own_files: Vec<String>,
+    /// The first-start assistant has run.
+    #[serde(default)]
+    setup_done: Option<bool>,
+    /// The assistant's choices, carried out once the patcher runs from the folder the player picked.
+    #[serde(default)]
+    pending_setup: Option<serde_json::Value>,
     #[serde(default)]
     parallel: Option<usize>,
     #[serde(default)]
@@ -190,6 +199,14 @@ struct Init {
     auto_update: bool,
     keep_backup: bool,
     close_after_play: bool,
+    /// A new player with an empty folder: show the first-start assistant.
+    first_run: bool,
+    /// Where the assistant suggests to install.
+    default_dir: String,
+    /// Choices of the assistant to carry out now (the patcher was just started from the new folder).
+    pending: Option<serde_json::Value>,
+    /// Folder the running program is in.
+    program_dir: String,
     parallel: usize,
     max_kbps: u64,
     error: Option<String>,
@@ -236,7 +253,36 @@ fn init(app: tauri::AppHandle) -> Init {
         .max_kbps
         .or(cfg.as_ref().ok().and_then(|c| c.max_kbps))
         .unwrap_or(0);
-    let dir = client_dir(&app).display().to_string();
+    let dir_path = client_dir(&app);
+    let dir = dir_path.display().to_string();
+    let game = cfg
+        .as_ref()
+        .ok()
+        .and_then(|c| c.game_exe.clone())
+        .unwrap_or_default();
+    // a folder with neither the game nor patcher state: this player has not installed anything yet
+    let empty = !(dir_path.join("DATA.INI").is_file()
+        || dir_path.join("_patch").is_dir()
+        || (!game.is_empty() && dir_path.join(&game).is_file()));
+    let first_run = s.setup_done != Some(true) && s.pending_setup.is_none() && empty;
+    let default_dir = app
+        .path()
+        .local_data_dir()
+        .unwrap_or_else(|_| exe_dir())
+        .join(
+            cfg.as_ref()
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|_| "Ragnarok".into())
+                .chars()
+                .filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-')
+                .collect::<String>()
+                .trim()
+                .to_string(),
+        )
+        .display()
+        .to_string();
+    let pending = s.pending_setup.clone();
+    let program_dir = exe_dir().display().to_string();
     let language = s
         .language
         .clone()
@@ -249,6 +295,10 @@ fn init(app: tauri::AppHandle) -> Init {
             auto_update: s.auto_update.unwrap_or(true),
             keep_backup: s.keep_backup.unwrap_or(false),
             close_after_play: s.close_after_play.unwrap_or(true),
+            first_run,
+            default_dir,
+            pending,
+            program_dir,
             parallel,
             max_kbps,
             error: None,
@@ -261,6 +311,10 @@ fn init(app: tauri::AppHandle) -> Init {
             auto_update: true,
             keep_backup: false,
             close_after_play: true,
+            first_run,
+            default_dir,
+            pending,
+            program_dir,
             parallel,
             max_kbps,
             error: Some(e),
@@ -320,6 +374,25 @@ struct PackInfo {
 }
 
 #[derive(Serialize)]
+struct GroupInfo {
+    id: String,
+    title: String,
+    titles: std::collections::BTreeMap<String, String>,
+    on: bool,
+    size: u64,
+    files: usize,
+}
+
+#[derive(Serialize)]
+struct OfferedInfo {
+    path: String,
+    size: u64,
+    present: bool,
+    /// The player said he brings his own.
+    own: bool,
+}
+
+#[derive(Serialize)]
 struct Checked {
     server: String,
     notice: String,
@@ -327,6 +400,10 @@ struct Checked {
     open: bool,
     message: String,
     packs: Vec<PackInfo>,
+    /// Optional file groups (music) with the player's choice.
+    groups: Vec<GroupInfo>,
+    /// Big files the server only offers (`data.grf`).
+    offered: Vec<OfferedInfo>,
     can_play: bool,
     can_setup: bool,
     news: Vec<NewsItem>,
@@ -405,6 +482,41 @@ async fn check(app: tauri::AppHandle, st: State<'_, Arc<App>>, force: bool) -> R
             open,
             message,
             packs,
+            groups: l
+                .as_ref()
+                .map(|l| {
+                    let prefs = sync::load_prefs(&c.client_dir);
+                    l.groups
+                        .iter()
+                        .map(|g| {
+                            let files: Vec<_> = l.files.iter().filter(|f| f.group == g.id).collect();
+                            GroupInfo {
+                                id: g.id.clone(),
+                                title: if g.title.is_empty() { g.id.clone() } else { g.title.clone() },
+                                titles: g.titles.clone(),
+                                on: sync::group_on(l, &prefs, &g.id),
+                                size: files.iter().map(|f| f.size).sum(),
+                                files: files.len(),
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            offered: l
+                .as_ref()
+                .map(|l| {
+                    let own = load_settings(&app).own_files;
+                    sync::offered_status(&c.client_dir, l)
+                        .into_iter()
+                        .map(|o| OfferedInfo {
+                            own: own.iter().any(|x| x.eq_ignore_ascii_case(&o.path)),
+                            path: o.path,
+                            size: o.size,
+                            present: o.present,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
             can_play: !game.exe.is_empty(),
             can_setup: !game.setup_exe.is_empty(),
             website: l.as_ref().map(|l| l.website.clone()).filter(|w| !w.is_empty()).or_else(|| cfg.website.clone()).unwrap_or_default(),
@@ -496,6 +608,34 @@ enum Progress {
     Total { done: u64, total: u64 },
 }
 
+/// Passes the core's events to the window (downloads at most every 100 ms).
+fn progress_sink(app: tauri::AppHandle) -> impl FnMut(Event) {
+    let mut last_emit = std::time::Instant::now();
+    let mut last_total = std::time::Instant::now();
+    move |e| {
+        let p = match e {
+            Event::Info(text) => Progress::Info { text },
+            Event::Download { name, done, total } => {
+                if done < total && last_emit.elapsed() < std::time::Duration::from_millis(100) {
+                    return;
+                }
+                last_emit = std::time::Instant::now();
+                Progress::Download { name, done, total }
+            }
+            Event::Applied { target, id } => Progress::Applied { target, id },
+            Event::Removed(path) => Progress::Removed { path },
+            Event::Total { done, total } => {
+                if done < total && last_total.elapsed() < std::time::Duration::from_millis(100) {
+                    return;
+                }
+                last_total = std::time::Instant::now();
+                Progress::Total { done, total }
+            }
+        };
+        let _ = app.emit("progress", p);
+    }
+}
+
 #[tauri::command]
 async fn patch(app: tauri::AppHandle, st: State<'_, Arc<App>>, force: bool) -> Res<Summary> {
     let cfg = load_cfg()?;
@@ -508,32 +648,7 @@ async fn patch(app: tauri::AppHandle, st: State<'_, Arc<App>>, force: bool) -> R
     let res = tauri::async_runtime::spawn_blocking(move || {
         let mut c = core_config(&app, &cfg, &st2);
         c.force_check = force;
-        let a = app.clone();
-        let mut last_emit = std::time::Instant::now();
-        let mut last_total = std::time::Instant::now();
-        sync::run(&c, &mut |e| {
-            let p = match e {
-                Event::Info(text) => Progress::Info { text },
-                Event::Download { name, done, total } => {
-                    if done < total && last_emit.elapsed() < std::time::Duration::from_millis(100) {
-                        return;
-                    }
-                    last_emit = std::time::Instant::now();
-                    Progress::Download { name, done, total }
-                }
-                Event::Applied { target, id } => Progress::Applied { target, id },
-                Event::Removed(path) => Progress::Removed { path },
-                Event::Total { done, total } => {
-                    if done < total && last_total.elapsed() < std::time::Duration::from_millis(100)
-                    {
-                        return;
-                    }
-                    last_total = std::time::Instant::now();
-                    Progress::Total { done, total }
-                }
-            };
-            let _ = a.emit("progress", p);
-        })
+        sync::run(&c, &mut progress_sink(app.clone()))
         .map_err(err)
     })
     .await
@@ -545,6 +660,93 @@ async fn patch(app: tauri::AppHandle, st: State<'_, Arc<App>>, force: bool) -> R
 #[tauri::command]
 fn cancel(st: State<'_, Arc<App>>) {
     st.cancel.store(true, Ordering::SeqCst);
+}
+
+/// Downloads a file the server only offers (`data.grf`). It is checked once and never patched or repaired afterwards.
+#[tauri::command]
+async fn get_offered(app: tauri::AppHandle, st: State<'_, Arc<App>>, path: String) -> Res<()> {
+    let cfg = load_cfg()?;
+    let st = st.inner().clone();
+    let list = st
+        .last
+        .lock()
+        .map_err(err)?
+        .clone()
+        .ok_or("the patch list has not been read yet")?;
+    if st.busy.swap(true, Ordering::SeqCst) {
+        return Err("already patching".into());
+    }
+    st.cancel.store(false, Ordering::SeqCst);
+    let st2 = st.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        let c = core_config(&app, &cfg, &st2);
+        sync::install_offered(&c, &list, &path, &mut progress_sink(app.clone())).map_err(err)
+    })
+    .await
+    .map_err(err);
+    st.busy.store(false, Ordering::SeqCst);
+    res?
+}
+
+/// The player brings his own copy of an offered file (or changed his mind): it is not offered again.
+#[tauri::command]
+fn set_own(app: tauri::AppHandle, path: String, own: bool) -> Res<()> {
+    let mut s = load_settings(&app);
+    s.own_files.retain(|x| !x.eq_ignore_ascii_case(&path));
+    if own {
+        s.own_files.push(path);
+    }
+    save_settings(&app, &s)
+}
+
+/// Switches an optional file group (music) on or off; switching on downloads the files with the next update.
+#[tauri::command]
+fn set_group(app: tauri::AppHandle, st: State<'_, Arc<App>>, id: String, on: bool) -> Res<()> {
+    let list = st
+        .last
+        .lock()
+        .map_err(err)?
+        .clone()
+        .ok_or("the patch list has not been read yet")?;
+    sync::set_group(&client_dir(&app), &list, &id, on).map_err(err)
+}
+
+/// The first-start assistant is finished (or its choices were carried out).
+#[tauri::command]
+fn finish_setup(app: tauri::AppHandle) -> Res<()> {
+    let mut s = load_settings(&app);
+    s.setup_done = Some(true);
+    s.pending_setup = None;
+    save_settings(&app, &s)
+}
+
+/// Installs the client into `dir`: the program and its `patcher.json` are copied there and started from there; the
+/// assistant's choices follow it in the settings. Returns when the new program has been started (this one then exits).
+#[tauri::command]
+fn install_to(app: tauri::AppHandle, dir: String, pending: serde_json::Value) -> Res<()> {
+    let target = PathBuf::from(&dir);
+    std::fs::create_dir_all(&target).map_err(|e| format!("{dir}: {e}"))?;
+    let exe = std::env::current_exe().map_err(err)?;
+    let name = exe.file_name().ok_or("no program name")?;
+    let dest = target.join(name);
+    std::fs::copy(&exe, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    let cfg_src = config_path();
+    std::fs::copy(&cfg_src, target.join("patcher.json"))
+        .map_err(|e| format!("patcher.json: {e}"))?;
+    let mut s = load_settings(&app);
+    s.client_dir = Some(dir);
+    s.pending_setup = Some(pending);
+    save_settings(&app, &s)?;
+    std::process::Command::new(&dest)
+        .current_dir(&target)
+        .spawn()
+        .map_err(|e| format!("{}: {e}", dest.display()))?;
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        app2.exit(0);
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -881,6 +1083,11 @@ pub fn run() {
             patch,
             cancel,
             set_pack,
+            get_offered,
+            set_own,
+            set_group,
+            finish_setup,
+            install_to,
             play,
             setup,
             create_shortcut,

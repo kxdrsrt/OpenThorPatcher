@@ -121,6 +121,12 @@ enum Cmd {
         /// Bandwidth limit for all downloads together in KiB/s (0 = none)
         #[arg(long, default_value_t = 0)]
         max_kbps: u64,
+        /// Also download a file the server only offers (`data.grf`), repeatable; it is never patched or repaired afterwards
+        #[arg(long = "with")]
+        with: Vec<String>,
+        /// Switch an optional file group on or off before patching, `music=off` (repeatable; the choice is kept)
+        #[arg(long = "group")]
+        group: Vec<String>,
     },
     /// Replace a patcher program with the newer build a signed patch list offers (what the patcher does at start)
     SelfUpdate {
@@ -334,6 +340,8 @@ fn real() -> otp_core::Result<()> {
             legacy_grf,
             parallel,
             max_kbps,
+            with,
+            group,
         } => {
             let mut cfg = Config::new(url, client);
             for s in grf_password {
@@ -359,6 +367,18 @@ fn real() -> otp_core::Result<()> {
             cfg.legacy_default_grf = legacy_grf;
             cfg.parallel = parallel;
             cfg.max_kbps = max_kbps;
+            for g in &group {
+                let (id, v) = g
+                    .split_once('=')
+                    .ok_or_else(|| otp_core::msg("--group needs id=on or id=off"))?;
+                let on = match v {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err(otp_core::msg("--group needs id=on or id=off")),
+                };
+                let list = otp_core::sync::fetch_list(&cfg)?;
+                otp_core::sync::set_group(&cfg.client_dir, &list, id, on)?;
+            }
             let mut last: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
             let s = run(&cfg, &mut |e| match e {
                 Event::Info(s) => println!("{s}"),
@@ -373,6 +393,35 @@ fn real() -> otp_core::Result<()> {
                 Event::Applied { target, id } => println!("  {target}: patch {id} applied"),
                 Event::Removed(p) => println!("  removed {p}"),
             })?;
+            // a classic (plist.txt) server has no patch list: nothing is offered there
+            let list = if dry_run {
+                None
+            } else {
+                match otp_core::sync::fetch_list(&cfg) {
+                    Ok(l) => Some(l),
+                    Err(_) if with.is_empty() => None,
+                    Err(e) => return Err(e),
+                }
+            };
+            if let Some(list) = list {
+                for f in &with {
+                    println!("downloading offered file {f}");
+                    let mut last = 0u64;
+                    otp_core::sync::install_offered(&cfg, &list, f, &mut |e| {
+                        if let Event::Download { name, done, total } = e {
+                            if (done == total && last != done) || done.saturating_sub(last) > 64 << 20 {
+                                println!("  {name}: {}/{}", human(done), human(total));
+                                last = done;
+                            }
+                        }
+                    })?;
+                }
+                for o in otp_core::sync::offered_status(&cfg.client_dir, &list) {
+                    if !o.present {
+                        println!("offered, not installed: {} ({}); add --with {} to download it", o.path, human(o.size), o.path);
+                    }
+                }
+            }
             println!(
                 "done: {} file(s), {} patch(es), {} repaired, {} removed{}",
                 s.files_updated.len(),

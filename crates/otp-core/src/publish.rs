@@ -196,6 +196,15 @@ fn stem(rel: &str) -> String {
         )
 }
 
+/// The id of the first group whose `paths` match, empty for a file that is always part of the client.
+fn group_of(groups: &[crate::patchlist::FileGroup], rel: &str) -> String {
+    groups
+        .iter()
+        .find(|g| g.matches(rel))
+        .map(|g| g.id.clone())
+        .unwrap_or_default()
+}
+
 fn norm(rel: &str) -> String {
     rel.replace('\\', "/").trim_start_matches("./").to_string()
 }
@@ -267,6 +276,23 @@ fn check_project(p: &Project) -> Result<()> {
             return Err(msg(format!("external file {e} needs at least one full download link (https://…, mega:…, gdrive:…)")));
         }
     }
+    for (e, links) in &p.offered {
+        safe_rel(e)?;
+        if p.sync
+            .iter()
+            .chain(&p.thor)
+            .chain(p.external.keys())
+            .chain(&p.package_only)
+            .any(|s| norm(s) == norm(e))
+        {
+            return Err(msg(format!(
+                "{e} is offered and also published, external or package-only; pick one"
+            )));
+        }
+        if links.is_empty() || !links.iter().all(|l| crate::providers::is_absolute(l)) {
+            return Err(msg(format!("offered file {e} needs at least one full download link (https://…, mega:…, gdrive:…)")));
+        }
+    }
     for r in &p.remove {
         let base = r.trim_end_matches("/*").trim_end_matches("\\*");
         safe_rel(base)?;
@@ -306,6 +332,7 @@ pub fn publish(
     }
     list.sites = p.sites.clone();
     list.allow_patching = p.allow_patching;
+    list.groups = p.groups.clone();
     list.message = p.message.clone();
     list.notice = p.notice.clone();
     list.news_url = p.news_url.clone();
@@ -351,6 +378,8 @@ pub fn publish(
     // whole files; `folder/*` means every file below the folder
     let old_files: HashMap<String, FileEntry> =
         list.files.drain(..).map(|f| (f.path.clone(), f)).collect();
+    let old_offered: HashMap<String, FileEntry> =
+        list.offered.drain(..).map(|f| (f.path.clone(), f)).collect();
     for rel in &expand_sync(p)? {
         let rel = norm(rel);
         let src = p.client.join(&rel);
@@ -379,6 +408,7 @@ pub fn publish(
             sha256: sha,
             url: format!("files/{rel}"),
             mirrors: vec![],
+            group: group_of(&p.groups, &rel),
         });
     }
 
@@ -423,6 +453,51 @@ pub fn publish(
             sha256: sha,
             url: links[0].clone(),
             mirrors: links[1..].to_vec(),
+            group: group_of(&p.groups, &rel),
+        });
+    }
+
+    // offered files: like external ones (size, hash, links), but the patcher only downloads them when the player asks
+    for (rel, links) in &p.offered {
+        let rel = norm(rel);
+        let src = p.client.join(&rel);
+        if !src.is_file() {
+            return Err(msg(format!(
+                "offered file {rel} is not in the master client"
+            )));
+        }
+        let size = std::fs::metadata(&src).map_err(|e| io_err(&src, e))?.len();
+        let old = old_offered.get(&rel);
+        let sha = match old {
+            Some(f) if f.size == size && std::env::var_os("OTP_REHASH").is_none() => {
+                f.sha256.clone()
+            }
+            _ => {
+                log(&format!("hashing {rel} ..."));
+                sha256_file(&src)?
+            }
+        };
+        if old.is_none_or(|f| f.sha256 != sha) {
+            log(&format!(
+                "offered {rel} ({size} bytes): players who ask for it download it from {}",
+                links[0]
+            ));
+            plan(
+                &mut rep,
+                "offered",
+                &rel,
+                format!("{} link(s), not uploaded with the site", links.len()),
+                size,
+            );
+            rep.files_updated.push(rel.clone());
+        }
+        list.offered.push(FileEntry {
+            path: rel.clone(),
+            size,
+            sha256: sha,
+            url: links[0].clone(),
+            mirrors: links[1..].to_vec(),
+            ..Default::default()
         });
     }
 
@@ -648,6 +723,7 @@ pub fn publish(
                     sha256: sha,
                     url,
                     mirrors: vec![],
+                    ..Default::default()
                 },
             );
         }
@@ -856,6 +932,7 @@ fn publish_full(p: &Project, list: &mut PatchList, name: &str, src: &Path) -> Re
         sha256: sha256_file(&dest)?,
         url: format!("files/{name}"),
         mirrors: vec![],
+        ..Default::default()
     };
     if let Some(t) = list.targets.get_mut(name) {
         t.full_id = latest;

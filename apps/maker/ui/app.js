@@ -96,6 +96,7 @@ async function renderFiles() {
 function modeOf(path) {
   const n = norm(path);
   if (Object.keys(project.external || {}).some((x) => norm(x) === n)) return "external";
+  if (Object.keys(project.offered || {}).some((x) => norm(x) === n)) return "offered";
   if ((project.package_only || []).some((x) => norm(x) === n)) return "package";
   if (project.thor.some((x) => norm(x) === n)) return "thor";
   if (project.sync.some((x) => norm(x) === n)) return "sync";
@@ -107,6 +108,9 @@ function setMode(path, mode) {
   const links = Object.entries(ext).find(([k]) => norm(k) === norm(path))?.[1];
   project.thor = without(project.thor, path);
   project.sync = without(project.sync, path);
+  const off = project.offered || (project.offered = {});
+  const offLinks = Object.entries(off).find(([k]) => norm(k) === norm(path))?.[1];
+  for (const k of Object.keys(off)) if (norm(k) === norm(path)) delete off[k];
   project.package_only = without(project.package_only || [], path);
   if (mode === "package") project.package_only.push(path);
   if (!project.package_only.length) delete project.package_only;
@@ -118,26 +122,32 @@ function setMode(path, mode) {
     const l = (v || "").split(/\s+/).map((x) => x.trim()).filter(Boolean);
     if (l.length) ext[path] = l; else { status("No link given: the file stays ignored.", false); drawFiles(); }
   }
+  if (mode === "offered") {
+    const v = prompt(`Download links for ${path} (one per line: your server, MEGA, a release). The patcher only downloads it when the player asks (first start: "download ours" or "I have my own") and never checks, patches or repairs it afterwards. The file is not uploaded with the site; "Upload external files" uploads it.`, (offLinks || []).join("\n"));
+    const l = (v || "").split(/\s+/).map((x) => x.trim()).filter(Boolean);
+    if (l.length) off[path] = l; else { status("No link given: the file stays ignored.", false); drawFiles(); }
+  }
+  if (!Object.keys(off).length) delete project.offered;
   if (!Object.keys(ext).length) delete project.external;
   touch();
   summaryFiles();
 }
 
 function summaryFiles() {
-  $("#scan-summary").textContent = `${project.thor.length} patched entry by entry · ${project.sync.length} synced whole · ${Object.keys(project.external || {}).length} external · ${(project.package_only || []).length} full client only`;
+  $("#scan-summary").textContent = `${project.thor.length} patched entry by entry · ${project.sync.length} synced whole · ${Object.keys(project.external || {}).length} external · ${Object.keys(project.offered || {}).length} offered once · ${(project.package_only || []).length} full client only`;
 }
 
 function drawFiles() {
   const t = $("#files");
   const known = new Set(scanItems.map((i) => norm(i.path)));
-  const missing = [...project.thor, ...project.sync, ...Object.keys(project.external || {}), ...(project.package_only || [])].filter((p) => !known.has(norm(p))).map((p) => ({ path: p, size: 0, missing: true }));
+  const missing = [...project.thor, ...project.sync, ...Object.keys(project.external || {}), ...Object.keys(project.offered || {}), ...(project.package_only || [])].filter((p) => !known.has(norm(p))).map((p) => ({ path: p, size: 0, missing: true }));
   const rows = scanItems.concat(missing);
   t.innerHTML = '<thead><tr><th>File</th><th class="num">Size</th><th>How players get it</th></tr></thead>';
   const body = el("tbody");
   rows.forEach((r, i) => {
     const mode = modeOf(r.path);
     const tr = el("tr", null, `<td><b>${esc(r.path)}</b>${r.missing ? '<span class="sub" style="color:var(--danger)">not in the master client any more</span>' : ""}</td><td class="num">${r.missing ? "–" : human(r.size)}</td>
-      <td><span class="seg" role="radiogroup" aria-label="Mode for ${esc(r.path)}">${[["thor", "Patch entries"], ["sync", "Sync whole"], ["external", "External link"], ["package", "Full client only"], ["ignore", "Ignore"]].map(([v, l]) => `<label><input type="radio" name="m${i}" value="${v}" ${mode === v ? "checked" : ""}><span>${l}</span></label>`).join("")}</span></td>`);
+      <td><span class="seg" role="radiogroup" aria-label="Mode for ${esc(r.path)}">${[["thor", "Patch entries"], ["sync", "Sync whole"], ["external", "External link"], ["offered", "Offered once"], ["package", "Full client only"], ["ignore", "Ignore"]].map(([v, l]) => `<label><input type="radio" name="m${i}" value="${v}" ${mode === v ? "checked" : ""}><span>${l}</span></label>`).join("")}</span></td>`);
     tr.querySelectorAll("input").forEach((inp) => inp.addEventListener("change", () => setMode(r.path, inp.value)));
     body.appendChild(tr);
   });
@@ -179,6 +189,7 @@ function renderPlayers() {
   bind("#m-msg", () => project.message, (v) => (project.message = v));
   renderOrder();
   renderPacks();
+  renderGroups();
   renderServers();
 }
 
@@ -212,6 +223,31 @@ function renderPacks() {
   if (!ini.packs.length) body.appendChild(el("tr", "empty-row", '<td colspan="7">No optional packs.</td>'));
   t.appendChild(body);
 }
+
+/* Optional file groups: files matched by the paths get the group's id in the patch list; a player who switches the group
+   off (music) is not sent them. Paths: one per line, `folder/*` = everything below the folder. */
+function renderGroups() {
+  const gs = project.groups || [];
+  const t = $("#groups");
+  t.innerHTML = '<thead><tr><th>Id</th><th>Title</th><th>Title (Deutsch)</th><th>On by default</th><th>Paths (one per line)</th><th></th></tr></thead>';
+  const body = el("tbody");
+  gs.forEach((g, i) => {
+    const tr = el("tr", null, `<td><input value="${esc(g.id)}" size="8" aria-label="Group id"></td><td><input value="${esc(g.title || "")}" size="14" aria-label="Group title"></td><td><input value="${esc((g.titles || {}).de || "")}" size="14" aria-label="Group title (Deutsch)"></td>
+      <td><span class="switch"><input type="checkbox" ${g.default ? "checked" : ""} aria-label="On by default"><i></i></span></td><td><textarea rows="2" cols="22" aria-label="Group paths">${esc((g.paths || []).join("\n"))}</textarea></td>
+      <td><button class="btn icon small danger" title="Remove" aria-label="Remove group">${icon("trash")}</button></td>`);
+    const ins = tr.querySelectorAll("input");
+    ins[0].addEventListener("input", () => { g.id = ins[0].value; touch(); });
+    ins[1].addEventListener("input", () => { g.title = ins[1].value; touch(); });
+    ins[2].addEventListener("input", () => { g.titles = g.titles || {}; if (ins[2].value) g.titles.de = ins[2].value; else delete g.titles.de; touch(); });
+    ins[3].addEventListener("change", () => { g.default = ins[3].checked; touch(); });
+    tr.querySelector("textarea").addEventListener("input", (e) => { g.paths = e.target.value.split("\n").map((x) => x.trim()).filter(Boolean); touch(); });
+    tr.querySelector("button").onclick = () => { gs.splice(i, 1); if (!gs.length) delete project.groups; touch(); renderGroups(); };
+    body.appendChild(tr);
+  });
+  if (!gs.length) body.appendChild(el("tr", "empty-row", '<td colspan="6">No optional groups.</td>'));
+  t.appendChild(body);
+}
+$("#btn-group-add").onclick = () => { (project.groups || (project.groups = [])).push({ id: "music", title: "Music", default: true, paths: ["BGM/*"] }); touch(); renderGroups(); };
 
 function today() { return new Date().toISOString().slice(0, 10); }
 

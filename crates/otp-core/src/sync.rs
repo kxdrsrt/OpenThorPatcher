@@ -172,6 +172,9 @@ pub fn is_site_url(u: &str) -> bool {
 pub struct Prefs {
     /// pack id -> on/off
     pub packs: BTreeMap<String, bool>,
+    /// file group id (music) -> on/off; missing = the group's default
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub groups: BTreeMap<String, bool>,
     /// The `[Data]` list the patcher wrote last. When `DATA.INI` differs, something else changed it (OdinGuard's
     /// `!dark`), and the packs it switched count as the player's new choice.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -771,8 +774,13 @@ pub fn run_with(
         |name: &str| GrfKey::from_password(cfg.grf_passwords.get(name).map(|s| s.as_str()));
 
     let mut stale: Vec<&FileEntry> = Vec::new();
+    let prefs = load_prefs(&cfg.client_dir);
     for f in &list.files {
         cfg.check_cancel()?;
+        // a group the player switched off (music) is neither downloaded nor repaired
+        if !f.group.is_empty() && !group_on(&list, &prefs, &f.group) {
+            continue;
+        }
         let rel = safe_rel(&f.path)?;
         let local = cfg.client_dir.join(&rel);
         let have = cached_sha(
@@ -1070,6 +1078,76 @@ fn grf_manifest_check(cfg: &Config, list: &PatchList, ev: &mut dyn FnMut(Event))
         )));
     }
     bad
+}
+
+/// Is the optional group switched on for this player (his choice, else the group's default)?
+pub fn group_on(list: &PatchList, prefs: &Prefs, id: &str) -> bool {
+    prefs.groups.get(id).copied().unwrap_or_else(|| {
+        list.groups
+            .iter()
+            .find(|g| g.id == id)
+            .map(|g| g.default)
+            .unwrap_or(true)
+    })
+}
+
+/// Switches an optional file group on or off for this player. Files already in the folder stay; switching on downloads
+/// them with the next update.
+pub fn set_group(dir: &Path, list: &PatchList, id: &str, on: bool) -> Result<()> {
+    if !list.groups.iter().any(|g| g.id == id) {
+        return Err(msg(format!("unknown file group {id}")));
+    }
+    let mut prefs = load_prefs(dir);
+    prefs.groups.insert(id.to_string(), on);
+    save_prefs(dir, &prefs)
+}
+
+/// A file the server only offers (`data.grf`) and whether the client folder has it.
+#[derive(Debug, Clone, Serialize)]
+pub struct OfferedFile {
+    pub path: String,
+    pub size: u64,
+    pub present: bool,
+}
+
+pub fn offered_status(client_dir: &Path, list: &PatchList) -> Vec<OfferedFile> {
+    list.offered
+        .iter()
+        .filter_map(|f| {
+            let rel = safe_rel(&f.path).ok()?;
+            Some(OfferedFile {
+                path: f.path.clone(),
+                size: f.size,
+                present: client_dir.join(rel).is_file(),
+            })
+        })
+        .collect()
+}
+
+/// Downloads an offered file (checked by its SHA-256 once, resumed after an interruption). Nothing is remembered: the
+/// file is the player's from now on and is never checked, patched or repaired.
+pub fn install_offered(
+    cfg: &Config,
+    list: &PatchList,
+    path: &str,
+    ev: &mut dyn FnMut(Event),
+) -> Result<()> {
+    let f = list
+        .offered
+        .iter()
+        .find(|f| f.path.eq_ignore_ascii_case(path))
+        .ok_or_else(|| msg(format!("the server does not offer {path}")))?;
+    let rel = safe_rel(&f.path)?;
+    let dest = cfg.client_dir.join(&rel);
+    if let Some(d) = dest.parent() {
+        std::fs::create_dir_all(d).map_err(|e| io_err(d, e))?;
+    }
+    let tmp = patch_dir(&cfg.client_dir).join("dl").join(&rel);
+    if let Some(d) = tmp.parent() {
+        std::fs::create_dir_all(d).map_err(|e| io_err(d, e))?;
+    }
+    get_file(cfg, list, f, &tmp, ev)?;
+    swap(&dest, &tmp, false)
 }
 
 /// The player's pack choices, with changes made to `DATA.INI` outside the patcher (OdinGuard's `!dark`) taken over.

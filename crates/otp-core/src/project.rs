@@ -88,6 +88,15 @@ pub struct Project {
     /// the first link that works. Publish never copies them. Change such a file rarely: every change is a full download.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub external: BTreeMap<String, Vec<String>>,
+    /// Optional file groups the player can switch off (music `BGM/*`): the files stay in the patch list, tagged with the
+    /// group; a player who switched it off gets none of them. Also left out of the package without `include_external`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<crate::patchlist::FileGroup>,
+    /// Big files the patcher offers once (`data.grf`): path → download links. The list carries size, SHA-256 and links; the
+    /// patcher downloads such a file only when the player asks (first start: "download ours" or "I have my own"), and never
+    /// checks, patches or repairs it afterwards. Publish never copies them. They are in the full package like `package_only`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub offered: BTreeMap<String, Vec<String>>,
     /// Files the patcher never touches (not in the patch list, never downloaded or repaired): `data.grf` of a server whose
     /// players bring their own. Only the full client package (`include_external`) contains them, taken from the master.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -191,6 +200,8 @@ impl Project {
             status_realm: String::new(),
             external: BTreeMap::new(),
             package_only: Vec::new(),
+            offered: BTreeMap::new(),
+            groups: Vec::new(),
             upload: UploadCfg::default(),
             patcher: None,
         }

@@ -196,7 +196,7 @@ pub fn upload_file(
 /// Uploads every external file of the project (`external`) to `upload.external`.
 pub fn upload_external(p: &Project, log: &mut dyn FnMut(&str)) -> Result<Vec<Uploaded>> {
     let mut done = Vec::new();
-    for rel in p.external.keys() {
+    for rel in p.external.keys().chain(p.offered.keys()) {
         done.extend(upload_file(
             p,
             &p.client.join(crate::safe_rel(rel)?),

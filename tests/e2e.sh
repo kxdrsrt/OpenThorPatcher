@@ -456,6 +456,48 @@ tr -d '\r' < "$E/DATA.INI" | tr '\n' ' ' | grep -q "^\[Data\] 0=cdata.grf 1=data
 "$OTP" patch --url "file://$S" --client "$E" --pub "$D/keys/patcher.pub" | grep -q "0 file(s), 0 patch(es)" || fail "empty folder: second run not a no-op"
 ok "package_only: data.grf not in the patch list, small package without it, --full with it, patcher leaves it alone"
 
+# ---- optional file groups (music) and offered files (data.grf): the player decides, the patcher never forces ---------
+D="$W/groups"; M="$D/m"; S="$D/site"; mkdir -p "$M/BGM" "$D/store" "$M/csrc/data"
+echo "custom" > "$M/csrc/data/c1.txt"; "$TK" build -o "$M/cdata.grf" "$M/csrc" >/dev/null
+echo "song a" > "$M/BGM/a.mp3"; echo "song b" > "$M/BGM/b.mp3"; echo "cfg" > "$M/odin.cfg"
+head -c 300000 /dev/urandom > "$M/data.grf"; cp "$M/data.grf" "$D/store/data.grf"
+"$OTP" keygen --out "$D/keys" > /dev/null
+cat > "$D/project.json" <<EOF
+{"server":"GroupRO","client":"$M","site":"$S","base_urls":["file://$S"],"signing_seed":"$D/keys/signing.seed","full":true,
+ "thor":["cdata.grf"],"sync":["odin.cfg","BGM/a.mp3","BGM/b.mp3"],
+ "groups":[{"id":"music","title":"Music","default":true,"paths":["BGM/*"]}],
+ "offered":{"data.grf":["file://$D/store/data.grf"]},
+ "data_ini":{"order":["cdata.grf","data.grf"]}}
+EOF
+"$OTP" publish --project "$D/project.json" > "$D/pub.log" || { cat "$D/pub.log"; fail "groups: publish"; }
+python3 - "$S/patchlist.json" <<'PY' || fail "groups: patch list lacks groups/offered/tags"
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert d["groups"][0]["id"]=="music"
+assert [f["path"] for f in d["offered"]]==["data.grf"]
+assert all(f.get("group")=="music" for f in d["files"] if f["path"].startswith("BGM/"))
+assert all("group" not in f for f in d["files"] if not f["path"].startswith("BGM/"))
+assert not any(f["path"]=="data.grf" for f in d["files"])
+PY
+P="$D/p"; mkdir -p "$P"
+"$OTP" patch --url "file://$S" --client "$P" --pub "$D/keys/patcher.pub" --group music=off > "$D/p1.log" 2>&1 || { cat "$D/p1.log"; fail "groups: patch with music off"; }
+[ -f "$P/odin.cfg" ] && [ -f "$P/cdata.grf" ] && [ ! -e "$P/BGM/a.mp3" ] || fail "groups: music was downloaded although it is off"
+grep -q "offered, not installed: data.grf" "$D/p1.log" || { cat "$D/p1.log"; fail "groups: offered file not mentioned"; }
+[ ! -e "$P/data.grf" ] || fail "groups: offered file downloaded without being asked"
+"$OTP" patch --url "file://$S" --client "$P" --pub "$D/keys/patcher.pub" | grep -q "0 file(s), 0 patch(es)" || fail "groups: music off, second run not a no-op"
+"$OTP" patch --url "file://$S" --client "$P" --pub "$D/keys/patcher.pub" --with data.grf > "$D/p2.log" 2>&1 || { cat "$D/p2.log"; fail "groups: --with data.grf"; }
+cmp "$M/data.grf" "$P/data.grf" || fail "groups: offered data.grf differs"
+echo "tampered" > "$P/data.grf"
+"$OTP" patch --url "file://$S" --client "$P" --pub "$D/keys/patcher.pub" | grep -q "0 file(s), 0 patch(es), 0 repaired" || fail "groups: an offered file is checked or repaired afterwards"
+[ "$(cat "$P/data.grf")" = "tampered" ] || fail "groups: the patcher changed the player's data.grf"
+"$OTP" patch --url "file://$S" --client "$P" --pub "$D/keys/patcher.pub" --group music=on > /dev/null 2>&1 || fail "groups: music on"
+cmp "$M/BGM/a.mp3" "$P/BGM/a.mp3" && cmp "$M/BGM/b.mp3" "$P/BGM/b.mp3" || fail "groups: music not downloaded after switching on"
+"$OTP" package --project "$D/project.json" --out "$D/small.zip" > /dev/null || fail "groups: small package"
+"$OTP" package --project "$D/project.json" --out "$D/full.zip" --full > /dev/null || fail "groups: full package"
+if unzip -l "$D/small.zip" | grep -qE " BGM/| data.grf$"; then fail "groups: small package has music or data.grf"; fi
+unzip -l "$D/full.zip" | grep -q " BGM/a.mp3$" && unzip -l "$D/full.zip" | grep -q " data.grf$" || fail "groups: full package lacks music or data.grf"
+ok "groups: music tagged in the list, off = not downloaded and kept off, on = downloaded; offered data.grf only with --with, never checked or repaired; small package without both"
+
 # ---- upload (rclone to two places, gh release for the package), patch list last --------------------------------------
 if command -v rclone >/dev/null 2>&1; then
 D="$W/upload"; M="$D/m"; S="$D/site"; mkdir -p "$M" "$D/fakebin"

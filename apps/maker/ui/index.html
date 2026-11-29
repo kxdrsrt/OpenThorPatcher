@@ -163,6 +163,10 @@
         <h3>Optional packs</h3>
         <div class="table-wrap"><table id="packs"></table></div>
         <div class="inline-add"><button id="btn-pack-add" class="btn"><svg class="ic"><use href="#i-plus"/></svg>Add pack</button></div>
+        <h3>Optional content</h3>
+        <p class="note" style="margin:0 0 10px">Files the player can switch off, such as the music (<code>BGM/*</code>): the patcher sends the group only when it is on. The first-start assistant offers a small client without them. Files below a group are also left out of the package without <em>Full client</em>.</p>
+        <div class="table-wrap"><table id="groups"></table></div>
+        <div class="inline-add"><button id="btn-group-add" class="btn"><svg class="ic"><use href="#i-plus"/></svg>Add group</button></div>
         <h3>Maintenance</h3>
         <div class="card form">
           <label class="switch-row"><span>Patching open<small>switch off to stop players updating (they see your message)</small></span><span class="switch"><input type="checkbox" id="m-open"><i></i></span></label>
