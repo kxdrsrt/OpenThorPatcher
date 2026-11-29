@@ -88,6 +88,10 @@ pub fn odinguard_hook(p: &Project, log: &mut dyn FnMut(&str)) -> Result<String> 
         scan.push("--optional".into());
         scan.push(opt.into());
     }
+    for name in &o.skip {
+        scan.push("--skip".into());
+        scan.push(name.into());
+    }
     scan.push(o.profile.clone().into());
     let before = std::fs::read(&o.profile).ok();
     let a = run(scan)?;

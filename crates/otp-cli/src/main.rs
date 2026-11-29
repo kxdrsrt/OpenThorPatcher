@@ -159,8 +159,8 @@ enum Cmd {
         /// patcher.json for the players
         #[arg(long)]
         patcher_json: Option<PathBuf>,
-        /// Also pack the external files (data.grf ...) instead of letting the patcher download them
-        #[arg(long)]
+        /// The full client: also pack the external files and the package-only files (data.grf ...)
+        #[arg(long, alias = "full")]
         include_external: bool,
     },
     /// Upload the patch site (files first, patch list last), a client package and/or the external files (rclone, gh)
@@ -455,7 +455,7 @@ fn real() -> otp_core::Result<()> {
             }
             if !r.left_out.is_empty() {
                 println!(
-                    "left out (the patcher downloads them): {}",
+                    "left out of this package: {}",
                     r.left_out.join(", ")
                 );
             }

@@ -286,6 +286,7 @@ async function openSettings() {
   $("#s-dir").value = info.client_dir;
   $("#s-auto").checked = info.auto_update;
   $("#s-bak").checked = info.keep_backup;
+  $("#s-close").checked = info.close_after_play;
   $("#s-par").value = info.parallel;
   $("#s-kbps").value = info.max_kbps;
   langOptions();
@@ -297,9 +298,9 @@ async function saveSettings() {
   try {
     const parallel = Math.min(16, Math.max(1, parseInt($("#s-par").value, 10) || 4));
     const maxKbps = Math.max(0, parseInt($("#s-kbps").value, 10) || 0);
-    await invoke("set_settings", { clientDir: $("#s-dir").value, autoUpdate: $("#s-auto").checked, keepBackup: $("#s-bak").checked, parallel, maxKbps, language: info.language });
+    await invoke("set_settings", { clientDir: $("#s-dir").value, autoUpdate: $("#s-auto").checked, keepBackup: $("#s-bak").checked, closeAfterPlay: $("#s-close").checked, parallel, maxKbps, language: info.language });
     const changed = $("#s-dir").value !== info.client_dir;
-    info.client_dir = $("#s-dir").value; info.auto_update = $("#s-auto").checked; info.keep_backup = $("#s-bak").checked;
+    info.client_dir = $("#s-dir").value; info.auto_update = $("#s-auto").checked; info.keep_backup = $("#s-bak").checked; info.close_after_play = $("#s-close").checked;
     info.parallel = parallel; info.max_kbps = maxKbps;
     if (changed) { await loadTheme(); check(false); }
   } catch (e) { toast(I18N.err(e), "bad"); }

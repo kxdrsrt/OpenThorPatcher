@@ -1,6 +1,7 @@
 //! The client package for new players (`otp package`): a ZIP of the master client exactly as it was published, with
 //! the patcher and its `patcher.json`. External files (`data.grf` on MEGA or in a release) are left out by default:
-//! the patcher downloads them on the first start. The package is checked against the published patch list first, so
+//! the patcher downloads them on the first start. Package-only files (`data.grf` the patcher never manages) are the
+//! difference between the small and the full package. The package is checked against the published patch list first, so
 //! a player who unpacks it and starts the patcher has nothing (or only the external files) to download.
 
 use crate::patchlist::PatchList;
@@ -18,7 +19,8 @@ pub struct Options {
     pub patcher: Option<PathBuf>,
     /// Content of `patcher.json` for the players.
     pub patcher_json: Option<String>,
-    /// Also pack the external files (one big download instead of a smaller package plus the patcher's download).
+    /// The full client: also pack the external files (one big download instead of a smaller package plus the patcher's
+    /// download) and the package-only files (`data.grf` the patcher never manages).
     pub include_external: bool,
 }
 
@@ -28,7 +30,7 @@ pub struct Report {
     pub files: usize,
     pub size: u64,
     pub sha256: String,
-    /// External files left out (the patcher downloads them).
+    /// External files left out (the patcher downloads them) and package-only files left out (the player brings them).
     pub left_out: Vec<String>,
     pub warnings: Vec<String>,
 }
@@ -178,6 +180,16 @@ pub fn package(p: &Project, o: &Options, log: &mut dyn FnMut(&str)) -> Result<Re
         }
     }
     managed.extend(list.targets.keys().cloned());
+    for rel in p.package_only.iter().map(|r| r.replace('\\', "/")) {
+        if o.include_external {
+            if !p.client.join(&rel).is_file() {
+                return Err(msg(format!("package-only file {rel} is not in the master client")));
+            }
+            managed.push(rel);
+        } else {
+            left_out.push(rel);
+        }
+    }
     let mut warnings = Vec::new();
     let mut all = Vec::new();
     walk(&p.client, &p.client, &mut all)?;

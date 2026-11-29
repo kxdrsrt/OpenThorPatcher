@@ -88,6 +88,10 @@ pub struct Project {
     /// the first link that works. Publish never copies them. Change such a file rarely: every change is a full download.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub external: BTreeMap<String, Vec<String>>,
+    /// Files the patcher never touches (not in the patch list, never downloaded or repaired): `data.grf` of a server whose
+    /// players bring their own. Only the full client package (`include_external`) contains them, taken from the master.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub package_only: Vec<String>,
     /// Where `otp upload` (and the Patch Maker's Upload buttons) put the site, the client package and external files.
     #[serde(default, skip_serializing_if = "UploadCfg::is_empty")]
     pub upload: UploadCfg,
@@ -149,6 +153,10 @@ pub struct OdinGuardCfg {
     /// GRFs players may lack (e.g. an optional competitive pack)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub optional: Vec<String>,
+    /// GRFs the server does not check (players bring their own, e.g. `data.grf`): not scanned into the profile
+    /// (`og grf-scan --skip`), so the guard only logs them instead of kicking a different version.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skip: Vec<String>,
 }
 
 impl Project {
@@ -182,6 +190,7 @@ impl Project {
             status_url: String::new(),
             status_realm: String::new(),
             external: BTreeMap::new(),
+            package_only: Vec::new(),
             upload: UploadCfg::default(),
             patcher: None,
         }

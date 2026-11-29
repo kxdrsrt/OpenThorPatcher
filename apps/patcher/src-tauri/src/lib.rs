@@ -77,6 +77,9 @@ struct Settings {
     client_dir: Option<String>,
     auto_update: Option<bool>,
     keep_backup: Option<bool>,
+    /// Close the patcher once the game has started (default: yes).
+    #[serde(default)]
+    close_after_play: Option<bool>,
     #[serde(default)]
     parallel: Option<usize>,
     #[serde(default)]
@@ -186,6 +189,7 @@ struct Init {
     client_dir: String,
     auto_update: bool,
     keep_backup: bool,
+    close_after_play: bool,
     parallel: usize,
     max_kbps: u64,
     error: Option<String>,
@@ -244,6 +248,7 @@ fn init(app: tauri::AppHandle) -> Init {
             client_dir: dir,
             auto_update: s.auto_update.unwrap_or(true),
             keep_backup: s.keep_backup.unwrap_or(false),
+            close_after_play: s.close_after_play.unwrap_or(true),
             parallel,
             max_kbps,
             error: None,
@@ -255,6 +260,7 @@ fn init(app: tauri::AppHandle) -> Init {
             client_dir: dir,
             auto_update: true,
             keep_backup: false,
+            close_after_play: true,
             parallel,
             max_kbps,
             error: Some(e),
@@ -271,6 +277,7 @@ fn set_settings(
     client_dir: Option<String>,
     auto_update: bool,
     keep_backup: bool,
+    close_after_play: Option<bool>,
     parallel: Option<usize>,
     max_kbps: Option<u64>,
     language: Option<String>,
@@ -284,6 +291,9 @@ fn set_settings(
     }
     s.auto_update = Some(auto_update);
     s.keep_backup = Some(keep_backup);
+    if let Some(c) = close_after_play {
+        s.close_after_play = Some(c);
+    }
     if let Some(n) = parallel {
         s.parallel = Some(n.clamp(1, 16));
     }
@@ -571,7 +581,16 @@ fn game(st: &App, _setup: bool) -> Res<(ClientCfg, bool)> {
 #[tauri::command]
 fn play(app: tauri::AppHandle, st: State<'_, Arc<App>>) -> Res<()> {
     let (g, _) = game(&st, false)?;
-    launch::start_checked(&client_dir(&app), &g.exe, &g.args, g.max_instances).map_err(err)
+    launch::start_checked(&client_dir(&app), &g.exe, &g.args, g.max_instances).map_err(err)?;
+    // the game runs on its own; the patcher is not needed any more (player setting, on by default)
+    if load_settings(&app).close_after_play.unwrap_or(true) {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(2500));
+            app.exit(0);
+        });
+    }
+    Ok(())
 }
 
 #[tauri::command]

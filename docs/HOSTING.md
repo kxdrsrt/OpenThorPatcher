@@ -69,6 +69,15 @@ What goes where, for a typical client (measured with BurningRO's: 3.2 GB, 4262 f
 "external": { "data.grf": ["https://mega.nz/file/ID#KEY", "https://dl.example.com/data.grf"] }
 ```
 
+**A server whose players bring their own `data.grf`** (server hoppers already have one) lists it under `package_only` instead
+(Patch Maker, file list: *Full client only*): it is not in the patch list, so the patcher never downloads, checks or
+repairs it. `otp package` leaves it out (small client); `otp package --full` (alias of `--include-external`, Maker: *Full
+client*) puts the master's copy in (full client). BurningRO ships both packages this way.
+
+```json
+"package_only": ["data.grf"]
+```
+
 A new player unpacks the package and starts the patcher; it sees that `data.grf` is missing, downloads it from the first
 link that works (checked by its SHA-256) and is done. `otp package` refuses to pack a master that changed since the last
 publish, so the package always matches the list; a player who installs an older package just gets the patches since then.

@@ -401,7 +401,7 @@ grep -q "0001-cdata.thor" "$D/pub2.log" || { cat "$D/pub2.log"; fail "package: c
 ok "external: data.grf only as hash + links in the list, never copied into the site"
 echo "fake patcher" > "$D/openthor-patcher.exe"; echo '{"name":"PkgRO","patch_url":"x"}' > "$D/patcher.json"
 "$OTP" package --project "$D/project.json" --out "$D/pkg/PkgRO.zip" --patcher "$D/openthor-patcher.exe" --patcher-json "$D/patcher.json" > "$D/pkg.log" || { cat "$D/pkg.log"; fail "package"; }
-grep -q "left out (the patcher downloads them): data.grf" "$D/pkg.log" || { cat "$D/pkg.log"; fail "package: data.grf not left out"; }
+grep -q "left out of this package: data.grf" "$D/pkg.log" || { cat "$D/pkg.log"; fail "package: data.grf not left out"; }
 P="$D/player"; mkdir -p "$P"; (cd "$P" && unzip -q "$D/pkg/PkgRO.zip") || fail "package unzip"
 [ -f "$P/openthor.exe" ] && [ ! -e "$P/openthor-patcher.exe" ] && [ -f "$P/patcher.json" ] && [ -f "$P/cdata.grf" ] && [ -f "$P/BGM/01.mp3" ] && [ ! -e "$P/data.grf" ] || fail "package content"
 [ -f "$P/skin/dark theme/img/btn.bmp" ] || fail "package: folder sync entry (skin/dark theme/*) not packed"
@@ -424,6 +424,26 @@ echo "v1" > "$M/odin.cfg"
 "$OTP" package --project "$D/project.json" --out "$D/pkg/full.zip" --include-external > /dev/null || fail "package with external"
 unzip -l "$D/pkg/full.zip" | grep -q " data.grf$" || fail "package --include-external without data.grf"
 ok "package: refused when the master changed since the publish; --include-external packs data.grf too"
+
+# ---- package_only: data.grf is never part of the patch list; only the full package has it ----------------------------
+D="$W/pkgonly"; M="$D/m"; S="$D/site"; mkdir -p "$M/csrc/data" "$M/BGM"
+echo "custom 1" > "$M/csrc/data/c1.txt"; "$TK" build -o "$M/cdata.grf" "$M/csrc" >/dev/null
+echo "music" > "$M/BGM/01.mp3"; head -c 100000 /dev/urandom > "$M/data.grf"
+"$OTP" keygen --out "$D/keys" > /dev/null
+cat > "$D/project.json" <<EOF
+{"server":"OwnGrfRO","client":"$M","site":"$S","base_urls":["file://$S"],"signing_seed":"$D/keys/signing.seed",
+ "thor":["cdata.grf"],"sync":["BGM/01.mp3"],"package_only":["data.grf"]}
+EOF
+"$OTP" publish --project "$D/project.json" > "$D/pub.log" || { cat "$D/pub.log"; fail "package_only publish"; }
+grep -q '"path": *"data.grf"' "$S/patchlist.json" && fail "package_only: data.grf is in the patch list"
+"$OTP" package --project "$D/project.json" --out "$D/small.zip" > "$D/small.log" || { cat "$D/small.log"; fail "package_only: small package"; }
+"$OTP" package --project "$D/project.json" --out "$D/full.zip" --full > /dev/null || fail "package_only: full package"
+unzip -l "$D/small.zip" | grep -q " data.grf$" && fail "package_only: small package has data.grf"
+unzip -l "$D/full.zip" | grep -q " data.grf$" || fail "package_only: full package lacks data.grf"
+P="$D/player"; mkdir -p "$P"; (cd "$P" && unzip -q "$D/small.zip") || fail "package_only unzip"
+"$OTP" patch --url "file://$S" --client "$P" --pub "$D/keys/patcher.pub" | grep -q "0 file(s), 0 patch(es)" || fail "package_only: the patcher wanted data.grf"
+[ ! -e "$P/data.grf" ] || fail "package_only: the patcher fetched data.grf"
+ok "package_only: data.grf not in the patch list, small package without it, --full with it, patcher leaves it alone"
 
 # ---- upload (rclone to two places, gh release for the package), patch list last --------------------------------------
 if command -v rclone >/dev/null 2>&1; then

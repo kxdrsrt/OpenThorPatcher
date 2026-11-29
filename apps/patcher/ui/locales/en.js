@@ -33,6 +33,8 @@ I18N.add("en", {
   "set.auto": "Update automatically on start",
   "set.bak": "Keep the old GRF as .bak after an update",
   "set.bak.hint": "off by default: the old file is replaced completely",
+  "set.close": "Close the patcher when the game starts",
+  "set.close.hint": "the game runs on its own; start the patcher again for updates",
   "set.parallel": "Downloads at the same time",
   "set.kbps": "Speed limit (KB/s, 0 = none)",
   "set.language": "Language",

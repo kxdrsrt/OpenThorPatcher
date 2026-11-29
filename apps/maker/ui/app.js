@@ -96,6 +96,7 @@ async function renderFiles() {
 function modeOf(path) {
   const n = norm(path);
   if (Object.keys(project.external || {}).some((x) => norm(x) === n)) return "external";
+  if ((project.package_only || []).some((x) => norm(x) === n)) return "package";
   if (project.thor.some((x) => norm(x) === n)) return "thor";
   if (project.sync.some((x) => norm(x) === n)) return "sync";
   return "ignore";
@@ -106,6 +107,9 @@ function setMode(path, mode) {
   const links = Object.entries(ext).find(([k]) => norm(k) === norm(path))?.[1];
   project.thor = without(project.thor, path);
   project.sync = without(project.sync, path);
+  project.package_only = without(project.package_only || [], path);
+  if (mode === "package") project.package_only.push(path);
+  if (!project.package_only.length) delete project.package_only;
   for (const k of Object.keys(ext)) if (norm(k) === norm(path)) delete ext[k];
   if (mode === "thor") project.thor.push(path);
   if (mode === "sync") project.sync.push(path);
@@ -120,20 +124,20 @@ function setMode(path, mode) {
 }
 
 function summaryFiles() {
-  $("#scan-summary").textContent = `${project.thor.length} patched entry by entry · ${project.sync.length} synced whole · ${Object.keys(project.external || {}).length} external`;
+  $("#scan-summary").textContent = `${project.thor.length} patched entry by entry · ${project.sync.length} synced whole · ${Object.keys(project.external || {}).length} external · ${(project.package_only || []).length} full client only`;
 }
 
 function drawFiles() {
   const t = $("#files");
   const known = new Set(scanItems.map((i) => norm(i.path)));
-  const missing = [...project.thor, ...project.sync, ...Object.keys(project.external || {})].filter((p) => !known.has(norm(p))).map((p) => ({ path: p, size: 0, missing: true }));
+  const missing = [...project.thor, ...project.sync, ...Object.keys(project.external || {}), ...(project.package_only || [])].filter((p) => !known.has(norm(p))).map((p) => ({ path: p, size: 0, missing: true }));
   const rows = scanItems.concat(missing);
   t.innerHTML = '<thead><tr><th>File</th><th class="num">Size</th><th>How players get it</th></tr></thead>';
   const body = el("tbody");
   rows.forEach((r, i) => {
     const mode = modeOf(r.path);
     const tr = el("tr", null, `<td><b>${esc(r.path)}</b>${r.missing ? '<span class="sub" style="color:var(--danger)">not in the master client any more</span>' : ""}</td><td class="num">${r.missing ? "–" : human(r.size)}</td>
-      <td><span class="seg" role="radiogroup" aria-label="Mode for ${esc(r.path)}">${[["thor", "Patch entries"], ["sync", "Sync whole"], ["external", "External link"], ["ignore", "Ignore"]].map(([v, l]) => `<label><input type="radio" name="m${i}" value="${v}" ${mode === v ? "checked" : ""}><span>${l}</span></label>`).join("")}</span></td>`);
+      <td><span class="seg" role="radiogroup" aria-label="Mode for ${esc(r.path)}">${[["thor", "Patch entries"], ["sync", "Sync whole"], ["external", "External link"], ["package", "Full client only"], ["ignore", "Ignore"]].map(([v, l]) => `<label><input type="radio" name="m${i}" value="${v}" ${mode === v ? "checked" : ""}><span>${l}</span></label>`).join("")}</span></td>`);
     tr.querySelectorAll("input").forEach((inp) => inp.addEventListener("change", () => setMode(r.path, inp.value)));
     body.appendChild(tr);
   });
