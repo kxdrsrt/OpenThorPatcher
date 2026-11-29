@@ -1307,6 +1307,7 @@ mod tests {
             &Prefs {
                 packs: BTreeMap::new(),
                 last_data_ini: s(&["odin.grf", "data.grf"]),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1323,6 +1324,7 @@ mod tests {
             &Prefs {
                 packs: p.packs.clone(),
                 last_data_ini: s(&["odin.grf", "odin-dark.grf", "data.grf"]),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1336,6 +1338,7 @@ mod tests {
             &Prefs {
                 packs: on,
                 last_data_ini: s(&["odin.grf", "data.grf"]),
+                ..Default::default()
             },
         )
         .unwrap();

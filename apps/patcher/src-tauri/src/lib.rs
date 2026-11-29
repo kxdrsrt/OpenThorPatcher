@@ -737,7 +737,10 @@ fn install_to(app: tauri::AppHandle, dir: String, pending: serde_json::Value) ->
     s.client_dir = Some(dir);
     s.pending_setup = Some(pending);
     save_settings(&app, &s)?;
+    // the new program waits for this one to end (the single-instance lock), like after a self-update
     std::process::Command::new(&dest)
+        .arg("--after-pid")
+        .arg(std::process::id().to_string())
         .current_dir(&target)
         .spawn()
         .map_err(|e| format!("{}: {e}", dest.display()))?;

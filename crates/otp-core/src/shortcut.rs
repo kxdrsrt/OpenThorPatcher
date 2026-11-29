@@ -96,7 +96,8 @@ fn dib(img: &image::RgbaImage) -> Vec<u8> {
 
 /// The icon the operator shipped, if the client folder has one.
 pub fn icon_path(client_dir: &Path) -> Option<PathBuf> {
-    let p = client_dir.join(ICON_FILE);
+    // built from parts: a path with both kinds of slashes is not a valid icon location for Windows
+    let p = ICON_FILE.split('/').fold(client_dir.to_path_buf(), |p, part| p.join(part));
     p.is_file().then_some(p)
 }
 
